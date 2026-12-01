@@ -9,6 +9,8 @@
 static int shutdown_init(prog_instance_t *inst) {
     (void)inst;
 
+    sys_suspend_other_tasks();
+
     sys_display_info_t display;
     sys_gfx_region_t region = { 0 };
     int display_ready = 0;
@@ -49,6 +51,7 @@ static int shutdown_init(prog_instance_t *inst) {
         else if (resp == 2)
             sys_reboot();
     } else {
+        sys_resume_other_tasks();
         sys_win_force_full_redraw();
     }
 

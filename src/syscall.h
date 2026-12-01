@@ -30,6 +30,8 @@ typedef rtc_time_t sys_time_t;
 #define SYS_PROC_SPAWN_ASYNC 0x0206
 #define SYS_PROC_SET_ICON   0x0207
 #define SYS_PROC_GETARGS    0x0209
+#define SYS_PROC_SUSPEND_OTHER 0x020A
+#define SYS_PROC_RESUME_OTHER  0x020B
 
 static inline int sys_proc_set_icon(int tid, const char *icon_path) {
     int ret;
@@ -734,6 +736,18 @@ static inline char* sys_getargs(char *buf, int len) {
 static inline int sys_kill(int tid) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_PROC_KILL), "b"(tid));
+    return ret;
+}
+
+static inline int sys_suspend_other_tasks(void) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_PROC_SUSPEND_OTHER));
+    return ret;
+}
+
+static inline int sys_resume_other_tasks(void) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_PROC_RESUME_OTHER));
     return ret;
 }
 

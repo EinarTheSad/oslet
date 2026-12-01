@@ -70,6 +70,15 @@ static int msgbox_above(window_manager_t *wm, int index) {
     return 0;
 }
 
+static gui_form_t *top_modal_msgbox(window_manager_t *wm) {
+    for (int i = wm->count - 1; i >= 0; i--) {
+        gui_form_t *form = wm->windows[i];
+        if (form && form->win.is_visible && !form->win.is_minimized && form->msgbox)
+            return form;
+    }
+    return NULL;
+}
+
 static void compositor_draw_form(gui_form_t *form, int is_focused) {
     if (form->msgbox) {
         win_msgbox_draw(form->msgbox, &form->win, is_focused);
@@ -83,6 +92,20 @@ static void compositor_draw_form(gui_form_t *form, int is_focused) {
 
 void compositor_draw_all(window_manager_t *wm) {
     mouse_restore();
+
+    gui_form_t *modal = top_modal_msgbox(wm);
+    if (modal) {
+        int is_focused = 0;
+        for (int i = 0; i < wm->count; i++) {
+            if (wm->windows[i] == modal) {
+                is_focused = (i == wm->focused_index);
+                break;
+            }
+        }
+        compositor_draw_form(modal, is_focused);
+        mouse_invalidate_buffer();
+        return;
+    }
 
     /* A pending full redraw belongs to the desktop, which repaints the
        wallpaper/taskbar before asking the compositor to layer windows. */
@@ -304,6 +327,10 @@ void compositor_draw_all(window_manager_t *wm) {
 
 void compositor_draw_single(window_manager_t *wm, gui_form_t *form) {
     if (!form || !form->win.is_visible) return;
+
+    gui_form_t *modal = top_modal_msgbox(wm);
+    if (modal && modal != form) return;
+
     mouse_restore();
 
     int is_focused = 0;
@@ -396,9 +423,57 @@ void compositor_draw_menubar_update(window_manager_t *wm, gui_form_t *form,
     mouse_invalidate_buffer();
 }
 
+/* 1 if a higher window may hide part of the rect, so the per-pixel path is needed. */
+static int rect_maybe_covered(window_manager_t *wm, gui_form_t *form,
+                              int x, int y, int w, int h) {
+    int index = -1;
+    for (int i = 0; i < wm->count; i++) {
+        if (wm->windows[i] == form) { index = i; break; }
+    }
+    if (index < 0) return 1;
+    if (x < form->win.x || y < form->win.y ||
+        x + w > form->win.x + form->win.w || y + h > form->win.y + form->win.h)
+        return 1;
+    for (int j = 0; j < form->ctrl_count; j++) {
+        if (form->controls[j].type == CTRL_DROPDOWN && form->controls[j].dropdown.dropdown_open)
+            return 1;
+    }
+    for (int i = index + 1; i < wm->count; i++) {
+        gui_form_t *above = wm->windows[i];
+        if (!above || !above->win.is_visible) continue;
+        if (above->win.is_minimized) {
+            if (above->win.minimized_icon_id == -1 || !above->controls) continue;
+            for (int j = 0; j < above->ctrl_count; j++) {
+                gui_control_t *ctrl = &above->controls[j];
+                if ((ctrl->type & 0x7F) == CTRL_ICON && ctrl->id == above->win.minimized_icon_id) {
+                    icon_geometry_t geometry;
+                    icon_get_geometry(ctrl, ctrl->x, ctrl->y, &geometry);
+                    if (rects_intersect(x, y, w, h, geometry.x, geometry.y, geometry.w, geometry.h))
+                        return 1;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (above->controls) {
+            for (int j = 0; j < above->ctrl_count; j++) {
+                if (above->controls[j].type == CTRL_DROPDOWN &&
+                    above->controls[j].dropdown.dropdown_open)
+                    return 1;
+            }
+        }
+        if (rects_intersect(x, y, w, h, above->win.x, above->win.y, above->win.w, above->win.h))
+            return 1;
+    }
+    return 0;
+}
+
 void compositor_draw_control_by_id(window_manager_t *wm, gui_form_t *form, int16_t ctrl_id) {
     if (!form || !form->win.is_visible || form->win.is_minimized) return;
     if (!form->controls) return;
+
+    gui_form_t *modal = top_modal_msgbox(wm);
+    if (modal && modal != form) return;
 
     int covered_by_msgbox = 0;
     for (int i = 0; i < wm->count; i++) {
@@ -438,9 +513,12 @@ void compositor_draw_control_by_id(window_manager_t *wm, gui_form_t *form, int16
         /* Save the screen region before drawing the control */
         int save_w = clip_x2 - clip_x;
         int save_h = clip_y2 - clip_y;
-        void *saved_bg = kmalloc(gfx_region_size(save_w, save_h));
-        if (saved_bg) {
-            gfx_save_region(saved_bg, save_w, save_h, clip_x, clip_y);
+        void *saved_bg = NULL;
+        if (rect_maybe_covered(wm, form, clip_x, clip_y, save_w, save_h)) {
+            saved_bg = kmalloc(gfx_region_size(save_w, save_h));
+            if (saved_bg) {
+                gfx_save_region(saved_bg, save_w, save_h, clip_x, clip_y);
+            }
         }
 
         /* Draw the control normally (may paint over windows on top) */
@@ -498,6 +576,10 @@ void compositor_draw_control_by_id(window_manager_t *wm, gui_form_t *form, int16
 void compositor_draw_dropdown_list_only(window_manager_t *wm, gui_form_t *form, int16_t ctrl_id) {
     if (!form || !form->win.is_visible || form->win.is_minimized) return;
     if (!form->controls) return;
+
+    gui_form_t *modal = top_modal_msgbox(wm);
+    if (modal && modal != form) return;
+
     for (int i = 0; i < wm->count; i++) {
         if (wm->windows[i] == form && msgbox_above(wm, i)) return;
     }

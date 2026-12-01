@@ -13,7 +13,8 @@ static gui_control_t clock_controls[] = {
     { .type = CTRL_CLOCK, .id = ID_CLOCK, .x = 5, .y = 5, .w = 110, .h = 110, .bg = -1 }
 };
 
-static int last_second = -1;
+static uint32_t last_clock_tick = 0;
+static int clock_tick_initialized = 0;
 
 static void update_clock_size(void *form, void *userdata) {
     (void)userdata;
@@ -31,17 +32,18 @@ static void update_clock_size(void *form, void *userdata) {
 static void clock_tick(void *form, void *userdata) {
     (void)userdata;
     gui_form_t *f = form;
-    if (!f->win.is_minimized) {
-        sys_time_t time = {0};
-        sys_get_time(&time);
-        if (time.second != last_second) {
-            last_second = time.second;
-            /* Redraw only the clock control — no window frame/titlebar redraw,
-               no cascading redraw to windows above. This prevents Terminal
-               from blinking and menus from closing when the clock ticks. */
-            sys_win_redraw_control(f, ID_CLOCK);
-        }
+    if (f->win.is_minimized) return;
+
+    uint32_t now = sys_uptime();
+    if (!clock_tick_initialized) {
+        clock_tick_initialized = 1;
+        last_clock_tick = now;
+    } else if ((uint32_t)(now - last_clock_tick) < 100) {
+        return;
     }
+
+    last_clock_tick = now;
+    sys_win_redraw_control(f, ID_CLOCK);
 }
 
 __attribute__((section(".entry"), used))

@@ -28,6 +28,8 @@ typedef struct task {
     uint32_t esp;
     void *stack;
     task_state_t state;
+    task_state_t suspended_state;
+    uint8_t suspended;
     task_priority_t priority;
     uint32_t sleep_until_ticks;
     uint32_t quantum_remaining;
@@ -52,6 +54,8 @@ uint32_t task_create(void (*entry)(void), const char *name, task_priority_t prio
 void task_yield(void);
 void task_sleep(uint32_t milliseconds);
 void task_exit(void);
+void task_suspend_except(uint32_t tid);
+void task_resume_suspended(void);
 task_t *task_get_current(void);
 int task_spawn_and_wait(const char *path, const char *args);
 int task_spawn(const char *path, const char *args);  /* Spawn without waiting */

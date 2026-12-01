@@ -7,10 +7,15 @@ typedef struct bmp_colors_s {
     struct bmp_colors_s *next;
 } bmp_colors_t;
 
-static bmp_colors_t *bmp_colors;
+#define BMP_BUCKETS 64
+static bmp_colors_t *bmp_colors[BMP_BUCKETS];
+
+static bmp_colors_t **bucket(const uint8_t *data) {
+    return &bmp_colors[((uintptr_t)data >> 4) & (BMP_BUCKETS - 1)];
+}
 
 const uint32_t *gfx_bmp_colors(const uint8_t *data) {
-    for (bmp_colors_t *entry = bmp_colors; entry; entry = entry->next)
+    for (bmp_colors_t *entry = *bucket(data); entry; entry = entry->next)
         if (entry->data == data) return entry->colors;
     return NULL;
 }
@@ -21,8 +26,9 @@ static int set_colors(uint8_t *data, uint32_t *colors, int masked) {
     entry->data = data;
     entry->colors = colors;
     entry->masked = masked;
-    entry->next = bmp_colors;
-    bmp_colors = entry;
+    bmp_colors_t **head = bucket(data);
+    entry->next = *head;
+    *head = entry;
     return 0;
 }
 
@@ -35,13 +41,13 @@ int gfx_bmp_set_masked_colors(uint8_t *data, uint32_t *colors) {
 }
 
 int gfx_bmp_has_mask(const uint8_t *data) {
-    for (bmp_colors_t *entry = bmp_colors; entry; entry = entry->next)
+    for (bmp_colors_t *entry = *bucket(data); entry; entry = entry->next)
         if (entry->data == data) return entry->masked;
     return 0;
 }
 
 void gfx_free_bmp(uint8_t *data) {
-    bmp_colors_t **link = &bmp_colors;
+    bmp_colors_t **link = bucket(data);
     while (*link) {
         bmp_colors_t *entry = *link;
         if (entry->data == data) {

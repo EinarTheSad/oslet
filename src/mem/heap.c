@@ -6,7 +6,7 @@
 #include "../task/task.h"
 
 static volatile int heap_lock = 0;
-#define RECLAIM_MIN (64 * 1024)
+#define RECLAIM_MIN (16 * 1024)
 
 static inline uint32_t heap_acquire(void) {
     uint32_t eflags;
@@ -27,6 +27,8 @@ uintptr_t heap_end = 0;
 size_t total_allocated = 0;
 size_t total_freed = 0;
 static int heap_ready = 0;
+/* Lower bound: every block before this one is in use. */
+static block_t *first_free = NULL;
 
 static void release_block_pages(block_t *b) {
     /* Boundary pages may contain this block's header or its neighbour's. */
@@ -121,7 +123,10 @@ void heap_init(void) {
     
     heap_start->size = HEAP_INITIAL_SIZE - sizeof(block_t);
     heap_start->next = NULL;
+    heap_start->prev = NULL;
     heap_start->free = 1;
+    heap_start->magic = BLOCK_MAGIC;
+    first_free = heap_start;
     heap_ready = 1;
 }
 
@@ -133,34 +138,39 @@ static void split_block(block_t *b, size_t size) {
     block_t *new_block = (block_t*)((char*)b + sizeof(block_t) + size);
     new_block->size = b->size - size - sizeof(block_t);
     new_block->free = 1;
+    new_block->magic = BLOCK_MAGIC;
     new_block->next = b->next;
+    new_block->prev = b;
+    if (new_block->next) new_block->next->prev = new_block;
     
     b->size = size;
     b->next = new_block;
 }
 
-static block_t *merge_free_blocks(block_t *block) {
-    block_t *curr = heap_start;
-    
-    while (curr && curr->next) {
-        if (curr->free && curr->next->free) {
-            if (curr->next == block) block = curr;
-            curr->size += sizeof(block_t) + curr->next->size;
-            curr->next = curr->next->next;
-        } else {
-            curr = curr->next;
-        }
-    }
-    return block;
+/* Absorb the free block after b into b. */
+static void absorb_next(block_t *b) {
+    block_t *next = b->next;
+    b->size += sizeof(block_t) + next->size;
+    b->next = next->next;
+    if (b->next) b->next->prev = b;
+    if (first_free == next) first_free = b;
+    next->magic = 0;
 }
 
 void *kmalloc(size_t size) {
     if (size == 0 || !heap_ready || size > (size_t)-1 - 7) return NULL;
     uint32_t eflags = heap_acquire();
     size = ALIGN_UP(size, 8);
-    block_t *curr = heap_start;
+    block_t *curr = first_free ? first_free : heap_start;
+    int prefix_used = 1;
     
     while (curr) {
+        if (curr->free && prefix_used) {
+            first_free = curr;
+            prefix_used = 0;
+        } else if (curr->free) {
+            prefix_used = 0;
+        }
         if (curr->free && curr->size >= size) {
             size_t commit_size = curr->size;
             if (size <= (size_t)-1 - sizeof(block_t) - 16 &&
@@ -201,7 +211,9 @@ void *kmalloc(size_t size) {
             size_t expanded = heap_end - ((uintptr_t)new_block);
             new_block->size = expanded - sizeof(block_t);
             new_block->free = 1;
+            new_block->magic = BLOCK_MAGIC;
             new_block->next = NULL;
+            new_block->prev = curr;
             curr->next = new_block;
         }
         
@@ -213,12 +225,15 @@ void *kmalloc(size_t size) {
 
 void kfree(void *ptr) {
     if (!ptr) return;
+    uintptr_t addr = (uintptr_t)ptr;
+    uintptr_t phys;
     uint32_t eflags = heap_acquire();
-    block_t *b = (block_t*)((char*)ptr - sizeof(block_t));
+    block_t *b = (block_t*)(addr - sizeof(block_t));
 
-    block_t *curr = heap_start;
-    while (curr && curr != b) curr = curr->next;
-    if (!curr) {
+    if (addr < HEAP_START + sizeof(block_t) || addr >= heap_end ||
+        paging_get_physical((uintptr_t)b & ~(uintptr_t)(PAGE_SIZE - 1), &phys) != 0 ||
+        paging_get_physical(addr & ~(uintptr_t)(PAGE_SIZE - 1), &phys) != 0 ||
+        b->magic != BLOCK_MAGIC) {
         printf("Invalid free heap at %p\n", ptr);
         heap_release(eflags);
         return;
@@ -232,7 +247,12 @@ void kfree(void *ptr) {
     size_t size = b->size;
     total_freed += size;
     b->free = 1;
-    b = merge_free_blocks(b);
-    if (size >= RECLAIM_MIN) release_block_pages(b);
+    if (b->next && b->next->free) absorb_next(b);
+    if (b->prev && b->prev->free) {
+        b = b->prev;
+        absorb_next(b);
+    }
+    if (!first_free || b < first_free) first_free = b;
+    if (b->size >= RECLAIM_MIN) release_block_pages(b);
     heap_release(eflags);
 }

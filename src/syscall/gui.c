@@ -24,6 +24,85 @@ static void gui_picturebox_free_data(gui_control_t *ctrl) {
     ctrl->picturebox.load_failed = 0;
 }
 
+/* Releases everything a form's controls own. A live form also repaints
+   the area under any open dropdown list. */
+static void gui_free_controls(gui_form_t *form, int restore_dropdowns) {
+    if (!form->controls) return;
+
+    for (int i = 0; i < form->ctrl_count; i++) {
+        gui_control_t *ctrl = &form->controls[i];
+
+        switch (ctrl->type & 0x7F) {
+            case CTRL_BUTTON:
+                if (ctrl->button.cached_bitmap_orig) {
+                    bitmap_free(ctrl->button.cached_bitmap_orig);
+                    ctrl->button.cached_bitmap_orig = NULL;
+                }
+                break;
+
+            case CTRL_PICTUREBOX:
+                gui_picturebox_free_data(ctrl);
+                break;
+
+            case CTRL_ICON:
+                if (ctrl->icon.cached_bitmap_orig) {
+                    bitmap_free(ctrl->icon.cached_bitmap_orig);
+                    ctrl->icon.cached_bitmap_orig = NULL;
+                }
+                if (ctrl->icon.saved_bg) {
+                    kfree(ctrl->icon.saved_bg);
+                    ctrl->icon.saved_bg = NULL;
+                }
+                break;
+
+            case CTRL_DROPDOWN:
+                if (ctrl->dropdown.dropdown_saved_bg) {
+                    if (restore_dropdowns) {
+                        ctrl_hide_dropdown_list(&form->win, ctrl);
+                    } else {
+                        kfree(ctrl->dropdown.dropdown_saved_bg);
+                        ctrl->dropdown.dropdown_saved_bg = NULL;
+                    }
+                }
+                break;
+
+            case CTRL_TEXTBOX:
+                if (ctrl->textbox.multiline_text) {
+                    kfree(ctrl->textbox.multiline_text);
+                    ctrl->textbox.multiline_text = NULL;
+                }
+                break;
+
+            case CTRL_TREEVIEW:
+                if (ctrl->treeview.items) {
+                    kfree(ctrl->treeview.items);
+                    ctrl->treeview.items = NULL;
+                }
+                if (ctrl->treeview.icon_closed) {
+                    bitmap_free(ctrl->treeview.icon_closed);
+                    ctrl->treeview.icon_closed = NULL;
+                }
+                if (ctrl->treeview.icon_open) {
+                    bitmap_free(ctrl->treeview.icon_open);
+                    ctrl->treeview.icon_open = NULL;
+                }
+                break;
+
+            case CTRL_LISTBOX:
+                if (ctrl->listbox.items) {
+                    kfree(ctrl->listbox.items);
+                    ctrl->listbox.items = NULL;
+                }
+                break;
+
+            default:
+                break;
+        }
+    }
+    kfree(form->controls);
+    form->controls = NULL;
+}
+
 static void gui_msgbox_free(msgbox_t *box) {
     if (!box) return;
     if (box->icon_scaled) bitmap_free(box->icon_scaled);
@@ -570,76 +649,7 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                 wm_release_icon_slot(&global_wm, icon_x, icon_y);
             }
 
-            /* Free cached bitmaps in controls and restore any open dropdown backgrounds */
-            if (form->controls) {
-                for (int i = 0; i < form->ctrl_count; i++) {
-                    gui_control_t *ctrl = &form->controls[i];
-
-                    switch (ctrl->type & 0x7F) {
-                        case CTRL_BUTTON:
-                            if (ctrl->button.cached_bitmap_orig) {
-                                bitmap_free(ctrl->button.cached_bitmap_orig);
-                                ctrl->button.cached_bitmap_orig = NULL;
-                            }
-                            break;
-
-                        case CTRL_PICTUREBOX:
-                            gui_picturebox_free_data(ctrl);
-                            break;
-
-                        case CTRL_ICON:
-                            if (ctrl->icon.cached_bitmap_orig) {
-                                bitmap_free(ctrl->icon.cached_bitmap_orig);
-                                ctrl->icon.cached_bitmap_orig = NULL;
-                            }
-                            if (ctrl->icon.saved_bg) {
-                                kfree(ctrl->icon.saved_bg);
-                                ctrl->icon.saved_bg = NULL;
-                            }
-                            break;
-
-                        case CTRL_DROPDOWN:
-                            if (ctrl->dropdown.dropdown_saved_bg) {
-                                ctrl_hide_dropdown_list(&form->win, ctrl);
-                            }
-                            break;
-
-                        case CTRL_TEXTBOX:
-                            if (ctrl->textbox.multiline_text) {
-                                kfree(ctrl->textbox.multiline_text);
-                                ctrl->textbox.multiline_text = NULL;
-                            }
-                            break;
-
-                        case CTRL_TREEVIEW:
-                            if (ctrl->treeview.items) {
-                                kfree(ctrl->treeview.items);
-                                ctrl->treeview.items = NULL;
-                            }
-                            if (ctrl->treeview.icon_closed) {
-                                bitmap_free(ctrl->treeview.icon_closed);
-                                ctrl->treeview.icon_closed = NULL;
-                            }
-                            if (ctrl->treeview.icon_open) {
-                                bitmap_free(ctrl->treeview.icon_open);
-                                ctrl->treeview.icon_open = NULL;
-                            }
-                            break;
-
-                        case CTRL_LISTBOX:
-                            if (ctrl->listbox.items) {
-                                kfree(ctrl->listbox.items);
-                                ctrl->listbox.items = NULL;
-                            }
-                            break;
-
-                        default:
-                            break;
-                    }
-                }
-                kfree(form->controls);
-                form->controls = NULL;
-            }
+            gui_free_controls(form, 1);
 
             if (form->window_menu_initialized) {
                 menu_destroy(&form->window_menu);
@@ -1609,25 +1619,7 @@ void wm_cleanup_task(uint32_t tid) {
             wm_release_icon_slot(&global_wm, icon_x, icon_y);
         }
 
-        /* Free cached bitmaps in controls */
-        if (form->controls) {
-            for (int j = 0; j < form->ctrl_count; j++) {
-                gui_control_t *ctrl = &form->controls[j];
-                /* Free bitmaps based on control type */
-                if (ctrl->type == CTRL_BUTTON && ctrl->button.cached_bitmap_orig) {
-                    bitmap_free(ctrl->button.cached_bitmap_orig);
-                    ctrl->button.cached_bitmap_orig = NULL;
-                }
-                if (ctrl->type == CTRL_PICTUREBOX) {
-                    gui_picturebox_free_data(ctrl);
-                }
-                if (ctrl->type == CTRL_ICON && ctrl->icon.cached_bitmap_orig) {
-                    bitmap_free(ctrl->icon.cached_bitmap_orig);
-                    ctrl->icon.cached_bitmap_orig = NULL;
-                }
-            }
-            kfree(form->controls);
-        }
+        gui_free_controls(form, 0);
 
         /* Destroy window menu */
         if (form->window_menu_initialized) {

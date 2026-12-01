@@ -395,7 +395,6 @@ static uint32_t handle_process(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t
             
             char *buf = (char*)ebx;
             int len = (int)ecx;
-            
             if (len > 0) {
                 size_t copy_len = (len > (int)sizeof(current->args)) ? sizeof(current->args) : (size_t)len;
                 if (!sys_range_mapped(ebx, copy_len)) return (uint32_t)NULL;
@@ -403,6 +402,18 @@ static uint32_t handle_process(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t
                 return (uint32_t)buf;
             }
             return (uint32_t)NULL;
+        }
+
+        case 0x0A: { /* SYS_PROC_SUSPEND_OTHER */
+            task_t *current = task_get_current();
+            if (!current) return (uint32_t)-1;
+            task_suspend_except(current->tid);
+            return 0;
+        }
+
+        case 0x0B: { /* SYS_PROC_RESUME_OTHER */
+            task_resume_suspended();
+            return 0;
         }
 
         default:

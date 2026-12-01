@@ -574,6 +574,17 @@ void win_resize(window_t *win, int new_w, int new_h) {
 void win_save_background(window_t *win) {
     if (!win->is_visible) return;
 
+    /* A window covering the whole screen repaints everything on close, so a
+       screen-sized backup (8 MiB in high colour at 1080p) would be wasted. */
+    if (win->x <= 0 && win->y <= 0 &&
+        win->x + win->w >= WM_SCREEN_WIDTH && win->y + win->h >= WM_SCREEN_HEIGHT) {
+        if (win->saved_bg) {
+            kfree(win->saved_bg);
+            win->saved_bg = NULL;
+        }
+        return;
+    }
+
     int margin = WM_BG_MARGIN;
     int w = win->w + 2 * margin;
     int h = win->h + 2 * margin;

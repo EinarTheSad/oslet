@@ -128,6 +128,45 @@ uint32_t task_create(void (*entry)(void), const char *name, task_priority_t prio
     return task->tid;
 }
 
+void task_suspend_except(uint32_t tid) {
+    uint32_t eflags = irq_save();
+
+    if (task_list) {
+        task_t *t = task_list;
+        do {
+            if (t->tid != tid && t->tid != 0 &&
+                t->state != TASK_TERMINATED && !t->suspended) {
+                t->suspended = 1;
+                t->suspended_state = t->state;
+                t->state = TASK_BLOCKED;
+            }
+            t = t->next;
+        } while (t && t != task_list);
+    }
+
+    irq_restore(eflags);
+}
+
+void task_resume_suspended(void) {
+    uint32_t eflags = irq_save();
+
+    if (task_list) {
+        task_t *t = task_list;
+        do {
+            if (t->suspended && t->state != TASK_TERMINATED) {
+                t->state = t->suspended_state == TASK_RUNNING ||
+                          t->suspended_state == TASK_READY
+                              ? TASK_READY
+                              : t->suspended_state;
+            }
+            t->suspended = 0;
+            t = t->next;
+        } while (t && t != task_list);
+    }
+
+    irq_restore(eflags);
+}
+
 void task_exit(void) {
     uint32_t eflags = irq_save();
     

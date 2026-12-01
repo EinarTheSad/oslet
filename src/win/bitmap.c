@@ -3,11 +3,57 @@
 #include "../drivers/graphics.h"
 #include "../console.h"
 
+/* Small icons are decoded once and shared while any user holds them. */
+#define ICON_CACHE_SIZE 64
+#define ICON_CACHE_PATH 64
+#define ICON_CACHE_MAX_DIM 64
+
+static struct {
+    char path[ICON_CACHE_PATH];
+    uint8_t *data;
+    int width, height, refs;
+} icon_cache[ICON_CACHE_SIZE];
+
+static int is_icon_path(const char *path) {
+    int len = 0;
+    while (path[len] && len < ICON_CACHE_PATH) len++;
+    if (len >= ICON_CACHE_PATH || len < 4 || path[len - 4] != '.') return -1;
+    char c0 = path[len - 3] | 0x20, c1 = path[len - 2] | 0x20, c2 = path[len - 1] | 0x20;
+    return c0 == 'i' && c1 == 'c' && c2 == 'o' ? len : -1;
+}
+
+static int path_equal(const char *a, const char *b) {
+    for (int i = 0; i < ICON_CACHE_PATH; i++) {
+        char x = a[i], y = b[i];
+        if (x >= 'a' && x <= 'z') x -= 32;
+        if (y >= 'a' && y <= 'z') y -= 32;
+        if (x != y) return 0;
+        if (!x) return 1;
+    }
+    return 0;
+}
+
 bitmap_t* bitmap_load_from_file(const char *path) {
     if (!path || !path[0]) return NULL;
 
     bitmap_t *bmp = (bitmap_t*)kmalloc(sizeof(bitmap_t));
     if (!bmp) return NULL;
+
+    int cacheable = is_icon_path(path) > 0;
+    int free_slot = -1;
+    if (cacheable) {
+        for (int i = 0; i < ICON_CACHE_SIZE; i++) {
+            if (icon_cache[i].data && path_equal(icon_cache[i].path, path)) {
+                icon_cache[i].refs++;
+                bmp->data = icon_cache[i].data;
+                bmp->width = icon_cache[i].width;
+                bmp->height = icon_cache[i].height;
+                bmp->bits_per_pixel = 4;
+                return bmp;
+            }
+            if (!icon_cache[i].data && free_slot < 0) free_slot = i;
+        }
+    }
 
     int width, height;
     bmp->data = gfx_load_bmp_to_buffer(path, &width, &height);
@@ -20,6 +66,17 @@ bitmap_t* bitmap_load_from_file(const char *path) {
     bmp->width = width;
     bmp->height = height;
     bmp->bits_per_pixel = 4;  // VGA 4-bit mode
+
+    if (cacheable && free_slot >= 0 &&
+        width <= ICON_CACHE_MAX_DIM && height <= ICON_CACHE_MAX_DIM) {
+        int i = 0;
+        for (; path[i]; i++) icon_cache[free_slot].path[i] = path[i];
+        icon_cache[free_slot].path[i] = '\0';
+        icon_cache[free_slot].data = bmp->data;
+        icon_cache[free_slot].width = width;
+        icon_cache[free_slot].height = height;
+        icon_cache[free_slot].refs = 1;
+    }
 
     return bmp;
 }
@@ -145,7 +202,14 @@ void bitmap_free(bitmap_t *bmp) {
     if (!bmp) return;
 
     if (bmp->data) {
-        gfx_free_bmp(bmp->data);
+        int shared = 0;
+        for (int i = 0; i < ICON_CACHE_SIZE; i++) {
+            if (icon_cache[i].data != bmp->data) continue;
+            shared = --icon_cache[i].refs > 0;
+            if (!shared) icon_cache[i].data = NULL;
+            break;
+        }
+        if (!shared) gfx_free_bmp(bmp->data);
         bmp->data = NULL;
     }
 

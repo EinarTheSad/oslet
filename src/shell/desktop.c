@@ -104,6 +104,8 @@ static int taskbar_add_button(const char *icon_path, const char *action) {
 } 
 static int last_clock_hour = -1;
 static int last_clock_minute = -1;
+static uint32_t last_clock_update_tick = 0;
+static int clock_update_initialized = 0;
 /* Sound icon state for the little speaker left of the clock */
 static int sound_icon_pressed = 0;
 
@@ -268,14 +270,27 @@ static void start_init(void) {
 
 static void clock_draw(void) {
     sys_theme_t *theme = sys_win_get_theme();
-    sys_get_time(&current);
     sys_gfx_fillrect(WM_SCREEN_WIDTH-39, TASKBAR_Y + 9, 34, 11, theme->taskbar_color);
     usr_bmf_printf(WM_SCREEN_WIDTH-38, TASKBAR_Y + 10, &font_n, 12, theme->text_color, "%02u:%02u", current.hour, current.minute);
     last_clock_hour = current.hour;
     last_clock_minute = current.minute;
 }
 
+static void clock_refresh(void) {
+    sys_get_time(&current);
+    clock_draw();
+}
+
 static int clock_update(void) {
+    uint32_t now = sys_uptime();
+    if (!clock_update_initialized) {
+        clock_update_initialized = 1;
+        last_clock_update_tick = now;
+    } else if ((uint32_t)(now - last_clock_update_tick) < 100) {
+        return 0;
+    }
+
+    last_clock_update_tick = now;
     sys_get_time(&current);
     if (current.hour != last_clock_hour || current.minute != last_clock_minute) {
         clock_draw();
@@ -401,7 +416,7 @@ static void desktop_redraw(void) {
     sys_gfx_fillrect(0, 0, WM_SCREEN_WIDTH, TASKBAR_Y, settings.color);
     draw_wallpaper();
     taskbar_draw();
-    clock_draw();
+    clock_refresh();
     sys_win_invalidate_icons();
     sys_win_redraw_all();
 }
@@ -738,7 +753,7 @@ void _start(void) {
     }
 
     taskbar_draw();
-    clock_draw();
+    clock_refresh();
 
     int exit_requested = 0;
     desktop_present_display();

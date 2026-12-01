@@ -128,7 +128,10 @@ void gix_app_run(const gix_app_desc_t *desc) {
     sys_win_draw(form);
     sys_win_force_full_redraw();
 
+    int idle_loops = 0;
+
     while (gix_running) {
+        int busy = 0;
         for (int i = 0; i < gix_window_count && gix_running; i++) {
             void *active_form = gix_windows[i];
             sys_win_event_t event;
@@ -137,6 +140,7 @@ void gix_app_run(const gix_app_desc_t *desc) {
                 break;
             }
             int handled_exit = 0;
+            if (event.type != SYS_WIN_EVENT_NONE) busy = 1;
 
             if (event.type == SYS_WIN_EVENT_REDRAW) {
                 sys_win_mark_dirty(active_form);
@@ -182,7 +186,10 @@ void gix_app_run(const gix_app_desc_t *desc) {
             desc->on_tick(gix_main_form, desc->userdata);
         }
 
-        sys_sleep(10);
+        /* Apps without a tick handler poll less often once input has gone quiet. */
+        if (busy || desc->on_tick) idle_loops = 0;
+        else if (idle_loops < 100) idle_loops++;
+        sys_sleep(idle_loops >= 100 ? 30 : 10);
     }
 
     if (desc->on_cleanup) {

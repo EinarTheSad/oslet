@@ -98,8 +98,14 @@ static void enter_fullscreen(imgview_state_t *state) {
 
     if (!state->image_path[0]) return;
 
+    /* Drop the windowed copy so only one decoded image is resident. */
+    ctrl_set_image(state->form, ID_PICTURE, "");
+
     state->fs_form = gix_app_create_window(&fs_desc);
-    if (!state->fs_form) return;
+    if (!state->fs_form) {
+        draw_current_image(state);
+        return;
+    }
 
     state->fullscreen = 1;
     draw_current_image(state);
