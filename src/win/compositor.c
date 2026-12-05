@@ -93,19 +93,8 @@ static void compositor_draw_form(gui_form_t *form, int is_focused) {
 void compositor_draw_all(window_manager_t *wm) {
     mouse_restore();
 
+    /* Recompose the windows beneath a modal, then draw the modal last. */
     gui_form_t *modal = top_modal_msgbox(wm);
-    if (modal) {
-        int is_focused = 0;
-        for (int i = 0; i < wm->count; i++) {
-            if (wm->windows[i] == modal) {
-                is_focused = (i == wm->focused_index);
-                break;
-            }
-        }
-        compositor_draw_form(modal, is_focused);
-        mouse_invalidate_buffer();
-        return;
-    }
 
     /* A pending full redraw belongs to the desktop, which repaints the
        wallpaper/taskbar before asking the compositor to layer windows. */
@@ -124,7 +113,7 @@ void compositor_draw_all(window_manager_t *wm) {
         int min_index_to_draw = wm->count; /* if unchanged, nothing to draw */
         for (int i = 0; i < wm->count; i++) {
             gui_form_t *form = wm->windows[i];
-            if (!form || !form->win.is_visible) continue;
+            if (!form || !form->win.is_visible || form == modal) continue;
 
             if (form->win.is_minimized) {
                 int ix = 0, iy = 0, iw = 0, ih = 0;
@@ -163,7 +152,7 @@ void compositor_draw_all(window_manager_t *wm) {
         if (min_index_to_draw < wm->count) {
             for (int i = min_index_to_draw; i < wm->count; i++) {
                 gui_form_t *form = wm->windows[i];
-                if (!form || !form->win.is_visible) continue;
+                if (!form || !form->win.is_visible || form == modal) continue;
 
                 if (form->win.is_minimized) {
                     if (form->win.minimized_icon_id != -1 && form->controls) {
@@ -253,6 +242,9 @@ void compositor_draw_all(window_manager_t *wm) {
             }
         }
 
+        if (modal)
+            compositor_draw_form(modal, wm->focused_index >= 0 &&
+                                         wm->windows[wm->focused_index] == modal);
         gfx_reset_clip_rect();
 
         /* Clear the dirty rect after drawing */
@@ -269,7 +261,7 @@ void compositor_draw_all(window_manager_t *wm) {
     /* Draw all minimized icons (underneath everything) */
     for (int i = 0; i < wm->count; i++) {
         gui_form_t *form = wm->windows[i];
-        if (!form || !form->win.is_visible) continue;
+        if (!form || !form->win.is_visible || form == modal) continue;
         if (form->win.is_minimized) {
             if (form->win.minimized_icon_id != -1 && form->controls) {
                 for (int j = 0; j < form->ctrl_count; j++) {
@@ -286,7 +278,7 @@ void compositor_draw_all(window_manager_t *wm) {
     /* Now draw windows in z-order on top of icons */
     for (int i = 0; i < wm->count; i++) {
         gui_form_t *form = wm->windows[i];
-        if (!form || !form->win.is_visible) continue;
+        if (!form || !form->win.is_visible || form == modal) continue;
 
         int is_focused = (i == wm->focused_index);
         compositor_draw_form(form, is_focused);
@@ -322,6 +314,9 @@ void compositor_draw_all(window_manager_t *wm) {
 
         compositor_draw_dropdowns(form);
     }
+    if (modal)
+        compositor_draw_form(modal, wm->focused_index >= 0 &&
+                                     wm->windows[wm->focused_index] == modal);
     mouse_invalidate_buffer();
 }
 

@@ -1,38 +1,23 @@
 #include "internal.h"
 
 int text_split_lines(const char *text, char lines[][256], int max_lines) {
+    if (!text || !*text || max_lines <= 0) return 0;
+
     int line_count = 0;
-    const char *p = text;
-    const char *line_start = p;
+    const char *line_start = text;
 
-    while (*p && line_count < max_lines) {
-        if (*p == '\\' && *(p+1) == 'n') {
-            int len = p - line_start;
-            if (len > 0 && len < 256) {
-                int i;
-                for (i = 0; i < len; i++) {
-                    lines[line_count][i] = line_start[i];
-                }
-                lines[line_count][i] = '\0';
-                line_count++;
-            }
-            p += 2;
-            line_start = p;
-        } else {
-            p++;
-        }
-    }
+    for (const char *p = text; line_count < max_lines; p++) {
+        if (*p != '\n' && *p != '\0') continue;
 
-    if (line_start < p && line_count < max_lines) {
         int len = p - line_start;
-        if (len > 0 && len < 256) {
-            int i;
-            for (i = 0; i < len; i++) {
-                lines[line_count][i] = line_start[i];
-            }
-            lines[line_count][i] = '\0';
-            line_count++;
-        }
+        if (len > 255) len = 255;
+        for (int i = 0; i < len; i++)
+            lines[line_count][i] = line_start[i];
+        lines[line_count][len] = '\0';
+        line_count++;
+
+        if (*p == '\0') break;
+        line_start = p + 1;
     }
 
     return line_count;
@@ -53,9 +38,9 @@ int text_measure_height(const char *text, void *font_ptr, int size) {
     int line_count = 1;
     const char *p = text;
     while (*p) {
-        if (*p == '\\' && *(p+1) == 'n') {
+        if (*p == '\n') {
             line_count++;
-            p += 2;
+            p++;
         } else {
             p++;
         }

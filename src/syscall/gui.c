@@ -194,6 +194,10 @@ void gui_request_full_redraw(void) {
     global_wm.backgrounds_invalid = 1;
 }
 
+static uint8_t *image_clipboard;
+static uint32_t image_clipboard_width, image_clipboard_height, image_clipboard_generation;
+static uint8_t image_clipboard_palette[16][3];
+
 int current_task_owns_focused_window(void) {
     if (!wm_initialized || global_wm.count <= 0)
         return 1;
@@ -216,6 +220,7 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                                uint32_t ecx, uint32_t edx) {
     switch (al) {
         case 0x00: /* SYS_WIN_MSGBOX */
+        case 0x2f: /* SYS_WIN_MSGBOX_PRESERVE */
         case 0x2a: { /* SYS_WIN_DISPLAY_CONFIRM */
             if (al == 0x2a && !gfx_vbe_mode_pending()) return (uint32_t)-1;
             char msg[256];
@@ -256,7 +261,10 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                 return (uint32_t)-1;
             }
             gui_request_full_redraw();
-            compositor_draw_all(&global_wm);
+            if (al == 0x2f)
+                compositor_draw_single(&global_wm, dialog);
+            else
+                compositor_draw_all(&global_wm);
 
             /* Get initial mouse position and draw cursor */
             int mx = mouse_get_x();
@@ -355,7 +363,8 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
             gui_msgbox_free(box);
             kfree(dialog);
             gui_request_full_redraw();
-            compositor_draw_all(&global_wm);
+            if (al != 0x2f)
+                compositor_draw_all(&global_wm);
             gfx_swap_buffers();
             return (uint32_t)result;
         }
@@ -1582,6 +1591,55 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                 win_move(&form->win, x - form->win.x, y - form->win.y);
             win_resize(&form->win, w, h);
             gui_request_full_redraw();
+            return 0;
+        }
+
+        case 0x2C: { /* SYS_WIN_IMAGE_CLIPBOARD_SET */
+            if (!sys_range_mapped(ebx, sizeof(sys_image_clipboard_t))) return (uint32_t)-1;
+            sys_image_clipboard_t request = *(sys_image_clipboard_t*)ebx;
+            if (!request.width || !request.height ||
+                request.width > 0x7fffffffu / request.height) return (uint32_t)-1;
+            uint32_t count = request.width * request.height;
+            if (count > 0x7fffffffu / 2 || request.capacity < count ||
+                !sys_range_mapped((uint32_t)request.pixels, count) ||
+                !sys_range_mapped((uint32_t)request.mask, count)) return (uint32_t)-1;
+            for (uint32_t i = 0; i < count; i++)
+                if (request.pixels[i] > 15 || request.mask[i] > 1) return (uint32_t)-1;
+            uint8_t *copy = kmalloc(count * 2);
+            if (!copy) return (uint32_t)-1;
+            memcpy_s(copy, request.pixels, count);
+            memcpy_s(copy + count, request.mask, count);
+            if (image_clipboard) kfree(image_clipboard);
+            image_clipboard = copy;
+            image_clipboard_width = request.width;
+            image_clipboard_height = request.height;
+            memcpy_s(image_clipboard_palette, request.palette, sizeof(image_clipboard_palette));
+            if (++image_clipboard_generation == 0) image_clipboard_generation++;
+            return 0;
+        }
+
+        case 0x2D: { /* SYS_WIN_IMAGE_CLIPBOARD_INFO */
+            if (!image_clipboard || !sys_range_mapped(ebx, sizeof(sys_image_clipboard_t)))
+                return (uint32_t)-1;
+            sys_image_clipboard_t *out = (sys_image_clipboard_t*)ebx;
+            out->width = image_clipboard_width;
+            out->height = image_clipboard_height;
+            out->capacity = image_clipboard_width * image_clipboard_height;
+            out->generation = image_clipboard_generation;
+            memcpy_s(out->palette, image_clipboard_palette, sizeof(image_clipboard_palette));
+            return 0;
+        }
+
+        case 0x2E: { /* SYS_WIN_IMAGE_CLIPBOARD_GET */
+            if (!image_clipboard || !sys_range_mapped(ebx, sizeof(sys_image_clipboard_t)))
+                return (uint32_t)-1;
+            sys_image_clipboard_t request = *(sys_image_clipboard_t*)ebx;
+            uint32_t count = image_clipboard_width * image_clipboard_height;
+            if (request.generation != image_clipboard_generation || request.capacity < count ||
+                !sys_range_mapped((uint32_t)request.pixels, count) ||
+                !sys_range_mapped((uint32_t)request.mask, count)) return (uint32_t)-1;
+            memcpy_s(request.pixels, image_clipboard, count);
+            memcpy_s(request.mask, image_clipboard + count, count);
             return 0;
         }
 
