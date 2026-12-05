@@ -1489,9 +1489,7 @@ static int handle_event(const sys_win_event_t *event) {
         }
         return 0;
     }
-    
-    /* Menu: Open removed */
-    
+     
     /* Menu: Refresh */
     if (event->type == SYS_WIN_EVENT_MENU && id == MENU_VIEW_REFRESH) {
         tree_reload_children_for_path(state.current_path);
@@ -1502,8 +1500,8 @@ static int handle_event(const sys_win_event_t *event) {
     
     /* Menu: About */
     if (event->type == SYS_WIN_EVENT_MENU && id == MENU_HELP_ABOUT) {
-        sys_win_msgbox("osLET File Manager\n\nThis is a work in progress!", "OK", "About");
-        sys_win_redraw_all();
+        sys_win_msgbox("osLET File Manager 1.3\n"
+                       "EinarTheSad, 2026", "ICON=CABINET;OK", "About");
         return 0;
     }
     

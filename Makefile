@@ -198,7 +198,8 @@ $(DISK):
 	echo "Installing GRUB..."; \
 	$(SUDO) grub-install --target=i386-pc --boot-directory=mnt/boot --force $$LOOP; \
 	echo "Unmounting..."; \
-	$(SUDO) umount mnt; \
+	sync; for i in 1 2 3 4 5; do $(SUDO) umount mnt 2>/dev/null && break; sleep 1; done; \
+	! mountpoint -q mnt || $(SUDO) umount -l mnt; \
 	$(SUDO) losetup -d $$LOOP; \
 	LOOP=""; \
 	rmdir mnt; \
@@ -219,12 +220,10 @@ install: $(CURDIR)/$(BUILD)/$(TARGET)
 	fi
 	@echo "Installing kernel and resources..."
 	@set -e; \
-	LOOP=""; \
-	cleanup() { status=$$?; $(SUDO) umount mnt 2>/dev/null || true; if [ -n "$$LOOP" ]; then $(SUDO) losetup -d $$LOOP 2>/dev/null || true; fi; rmdir mnt 2>/dev/null || true; exit $$status; }; \
+	cleanup() { status=$$?; $(SUDO) umount mnt 2>/dev/null || true; rmdir mnt 2>/dev/null || true; exit $$status; }; \
 	trap cleanup EXIT; \
-	LOOP=$$($(SUDO) losetup -f --show -P $(DISK)); \
 	mkdir -p mnt; \
-	$(SUDO) mount $${LOOP}p1 mnt; \
+	$(SUDO) mount -o loop,offset=1048576 $(DISK) mnt; \
 	$(SUDO) cp $(CURDIR)/$(BUILD)/$(TARGET) mnt/boot/$(TARGET); \
 	$(SUDO) cp grub.cfg mnt/boot/grub/grub.cfg; \
 	$(SUDO) mkdir -p mnt/FONTS; \
@@ -237,17 +236,18 @@ install: $(CURDIR)/$(BUILD)/$(TARGET)
 	$(SUDO) mkdir -p mnt/ICONS; \
 	$(SUDO) cp $(SRC)/assets/ico/*.[iI][cC][oO] mnt/ICONS/ 2>/dev/null || true; \
 	$(SUDO) cp $(SRC)/assets/cur/*.[cC][uU][rR] mnt/ICONS/ 2>/dev/null || true; \
+	$(SUDO) mkdir -p mnt/ICONS/PAINT; \
+	$(SUDO) cp $(SRC)/assets/ico/paint/*.[iI][cC][oO] mnt/ICONS/PAINT/ 2>/dev/null || true; \
 	$(SUDO) mkdir -p mnt/SOUNDS; \
 	$(SUDO) cp $(SRC)/assets/wav/*.[wW][aA][vV] mnt/SOUNDS/ 2>/dev/null || true; \
 	$(SUDO) mkdir -p mnt/OSLET; \
 	$(SUDO) cp $(SRC)/assets/bmp/*.[bB][mM][pP] mnt/OSLET/ 2>/dev/null || true; \
 	for f in $(SRC)/assets/pal/*.[pP][aA][lL]; do \
 		[ -f "$$f" ] || continue; \
-		$(SUDO) cp -n "$$f" mnt/OSLET/; \
+		$(SUDO) cp --update=none "$$f" mnt/OSLET/; \
 	done; \
-	$(SUDO) umount mnt; \
-	$(SUDO) losetup -d $$LOOP; \
-	LOOP=""; \
+	sync; for i in 1 2 3 4 5; do $(SUDO) umount mnt 2>/dev/null && break; sleep 1; done; \
+	! mountpoint -q mnt || $(SUDO) umount -l mnt; \
 	rmdir mnt; \
 	trap - EXIT; \
 	echo "Kernel and resources installed!"
@@ -259,12 +259,10 @@ binstall:
 	fi
 	@echo "Installing binaries..."
 	@set -e; \
-	LOOP=""; \
-	cleanup() { status=$$?; $(SUDO) umount mnt 2>/dev/null || true; if [ -n "$$LOOP" ]; then $(SUDO) losetup -d $$LOOP 2>/dev/null || true; fi; rmdir mnt 2>/dev/null || true; exit $$status; }; \
+	cleanup() { status=$$?; $(SUDO) umount mnt 2>/dev/null || true; rmdir mnt 2>/dev/null || true; exit $$status; }; \
 	trap cleanup EXIT; \
-	LOOP=$$($(SUDO) losetup -f --show -P $(DISK)); \
 	mkdir -p mnt; \
-	$(SUDO) mount $${LOOP}p1 mnt; \
+	$(SUDO) mount -o loop,offset=1048576 $(DISK) mnt; \
 	for f in $(SHELL_TARGETS); do \
 		if [ -f $(BUILD_BIN)/$$f ]; then \
 			$(SUDO) cp $(BUILD_BIN)/$$f mnt/; \
@@ -284,9 +282,8 @@ binstall:
 		fi; \
 	done; \
 	$(SUDO) cp $(SRC)/grp/*.[gG][rR][pP] mnt/OSLET/START/ 2>/dev/null || true; \
-	$(SUDO) umount mnt; \
-	$(SUDO) losetup -d $$LOOP; \
-	LOOP=""; \
+	sync; for i in 1 2 3 4 5; do $(SUDO) umount mnt 2>/dev/null && break; sleep 1; done; \
+	! mountpoint -q mnt || $(SUDO) umount -l mnt; \
 	rmdir mnt; \
 	trap - EXIT; \
 	echo "Binaries installed!"

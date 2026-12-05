@@ -80,19 +80,241 @@ static uint8_t find_closest_color(uint8_t r, uint8_t g, uint8_t b) {
     return (uint8_t)best_idx;
 }
 
+static uint16_t read_le16(const uint8_t *data) {
+    return (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+}
+
+static uint32_t read_le32(const uint8_t *data) {
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+static uint8_t *decode_ico_dib(const uint8_t *data, size_t size,
+                               int expected_width, int expected_height,
+                               int *out_width, int *out_height) {
+    if (!data || size < 40) return NULL;
+
+    uint32_t header_size = read_le32(data);
+    int32_t dib_width = (int32_t)read_le32(data + 4);
+    int32_t dib_height = (int32_t)read_le32(data + 8);
+    uint16_t planes = read_le16(data + 12);
+    uint16_t bpp = read_le16(data + 14);
+    uint32_t compression = read_le32(data + 16);
+    uint32_t colors_used = read_le32(data + 32);
+
+    if (header_size < 40 || header_size > size ||
+        dib_width != expected_width || dib_height == 0 ||
+        dib_height > 512 || dib_height < -512 ||
+        (dib_height < 0 ? -dib_height : dib_height) != expected_height * 2 ||
+        planes != 1 || compression != 0 ||
+        (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 &&
+         bpp != 24 && bpp != 32))
+        return NULL;
+
+    int width = expected_width;
+    int height = expected_height;
+    int bottom_up = dib_height > 0;
+    uint32_t palette_entries = 0;
+    size_t pixel_offset = header_size;
+    if (bpp <= 8) {
+        uint32_t max_entries = 1u << bpp;
+        palette_entries = colors_used ? colors_used : max_entries;
+        if (palette_entries > max_entries ||
+            palette_entries > (size - pixel_offset) / 4)
+            return NULL;
+        pixel_offset += (size_t)palette_entries * 4;
+    }
+
+    size_t xor_row_size = (((size_t)width * bpp + 31) / 32) * 4;
+    size_t xor_size = xor_row_size * (size_t)height;
+    size_t mask_row_size = (((size_t)width + 31) / 32) * 4;
+    size_t mask_size = mask_row_size * (size_t)height;
+    if (pixel_offset > size || xor_size > size - pixel_offset)
+        return NULL;
+
+    size_t mask_offset = pixel_offset + xor_size;
+    size_t remaining = size - mask_offset;
+    if (remaining && remaining < mask_size) return NULL;
+    int has_mask = remaining >= mask_size;
+
+    uint8_t *bitmap = NULL;
+    uint32_t *colors = NULL;
+    int out_row_bytes = (width + 1) / 2;
+    size_t pixel_count = (size_t)width * height;
+    bitmap = kmalloc((size_t)out_row_bytes * height);
+    colors = kmalloc(pixel_count * sizeof(*colors));
+    if (!bitmap || !colors) goto fail;
+    memset_s(bitmap, 0, (size_t)out_row_bytes * height);
+
+    int has_alpha = 0;
+    if (bpp == 32) {
+        for (int y = 0; y < height && !has_alpha; y++) {
+            int src_y = bottom_up ? height - 1 - y : y;
+            const uint8_t *row = data + pixel_offset + (size_t)src_y * xor_row_size;
+            for (int x = 0; x < width; x++) {
+                if (row[x * 4 + 3]) {
+                    has_alpha = 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    int masked = 0;
+    for (int y = 0; y < height; y++) {
+        int src_y = bottom_up ? height - 1 - y : y;
+        const uint8_t *row = data + pixel_offset + (size_t)src_y * xor_row_size;
+        const uint8_t *mask_row = has_mask
+            ? data + mask_offset + (size_t)src_y * mask_row_size : NULL;
+        for (int x = 0; x < width; x++) {
+            uint8_t r, g, b, alpha = 255;
+            if (bpp <= 8) {
+                uint32_t index;
+                if (bpp == 8) index = row[x];
+                else if (bpp == 4) index = (x & 1) ? row[x / 2] & 15 : row[x / 2] >> 4;
+                else index = (row[x / 8] >> (7 - (x & 7))) & 1;
+                if (index >= palette_entries) goto fail;
+                const uint8_t *entry = data + header_size + (size_t)index * 4;
+                b = entry[0];
+                g = entry[1];
+                r = entry[2];
+            } else if (bpp == 16) {
+                uint16_t pixel = read_le16(row + (size_t)x * 2);
+                r = (uint8_t)((((pixel >> 10) & 31) * 255 + 15) / 31);
+                g = (uint8_t)((((pixel >> 5) & 31) * 255 + 15) / 31);
+                b = (uint8_t)(((pixel & 31) * 255 + 15) / 31);
+            } else if (bpp == 24) {
+                b = row[x * 3];
+                g = row[x * 3 + 1];
+                r = row[x * 3 + 2];
+            } else {
+                b = row[x * 4];
+                g = row[x * 4 + 1];
+                r = row[x * 4 + 2];
+                alpha = row[x * 4 + 3];
+            }
+
+            int transparent = (has_mask &&
+                (mask_row[x / 8] & (0x80 >> (x & 7)))) ||
+                (has_alpha && alpha < 128);
+            if (transparent) masked = 1;
+            colors[(size_t)y * width + x] =
+                (transparent ? GFX_BMP_TRANSPARENT : 0) |
+                ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+        }
+    }
+
+    if (gfx_dither_colors(bitmap, colors, width, height, masked) != 0)
+        goto fail;
+    if ((masked ? gfx_bmp_set_masked_colors(bitmap, colors)
+                : gfx_bmp_set_colors(bitmap, colors)) != 0)
+        goto fail;
+
+    *out_width = width;
+    *out_height = height;
+    return bitmap;
+
+fail:
+    if (colors) kfree(colors);
+    if (bitmap) gfx_free_bmp(bitmap);
+    return NULL;
+}
+
+static uint8_t *gfx_load_ico_file(fat32_file_t *file,
+                                  int *out_width, int *out_height) {
+    enum { ICO_MAX_ENTRIES = 1024, ICO_MAX_RESOURCE_SIZE = 4 * 1024 * 1024 };
+    uint8_t header[6];
+    uint8_t *entries = NULL;
+    uint8_t *resource = NULL;
+    uint32_t resource_offset = 0, resource_size = 0;
+    int selected_width = 0, selected_height = 0, selected_bpp = -1;
+    uint32_t selected_area = 0;
+    uint16_t count;
+    size_t directory_size;
+
+    if (file->size < sizeof(header) || fat32_seek(file, 0) != 0 ||
+        fat32_read(file, header, sizeof(header)) != sizeof(header) ||
+        read_le16(header) != 0 || read_le16(header + 2) != 1)
+        return NULL;
+
+    count = read_le16(header + 4);
+    if (!count || count > ICO_MAX_ENTRIES) return NULL;
+    directory_size = (size_t)count * 16;
+    if (directory_size > file->size - sizeof(header)) return NULL;
+    entries = kmalloc(directory_size);
+    if (!entries) return NULL;
+    if (fat32_read(file, entries, directory_size) != (int)directory_size)
+        goto fail;
+
+    for (uint16_t i = 0; i < count; i++) {
+        const uint8_t *entry = entries + (size_t)i * 16;
+        int width = entry[0] ? entry[0] : 256;
+        int height = entry[1] ? entry[1] : 256;
+        int bpp = read_le16(entry + 6);
+        uint32_t bytes = read_le32(entry + 8);
+        uint32_t offset = read_le32(entry + 12);
+        uint8_t dib_size_bytes[4];
+
+        if (width > 256 || height > 256 || bytes < 40 ||
+            bytes > ICO_MAX_RESOURCE_SIZE || offset < sizeof(header) + directory_size ||
+            offset > file->size || bytes > file->size - offset ||
+            fat32_seek(file, offset) != 0 ||
+            fat32_read(file, dib_size_bytes, sizeof(dib_size_bytes)) != sizeof(dib_size_bytes))
+            continue;
+        uint32_t dib_size = read_le32(dib_size_bytes);
+        if (dib_size < 40 || dib_size > bytes) continue;
+
+        uint32_t area = (uint32_t)width * (uint32_t)height;
+        if (area > selected_area || (area == selected_area && bpp > selected_bpp)) {
+            selected_area = area;
+            selected_width = width;
+            selected_height = height;
+            selected_bpp = bpp;
+            resource_offset = offset;
+            resource_size = bytes;
+        }
+    }
+    kfree(entries);
+    entries = NULL;
+
+    if (!resource_size) return NULL;
+    resource = kmalloc(resource_size);
+    if (!resource || fat32_seek(file, resource_offset) != 0 ||
+        fat32_read(file, resource, resource_size) != (int)resource_size)
+        goto fail;
+
+    uint8_t *bitmap = decode_ico_dib(resource, resource_size,
+                                     selected_width, selected_height,
+                                     out_width, out_height);
+    kfree(resource);
+    return bitmap;
+
+fail:
+    if (resource) kfree(resource);
+    if (entries) kfree(entries);
+    return NULL;
+}
+
 uint8_t* gfx_load_bmp_to_buffer(const char *path, int *out_width, int *out_height) {
     fat32_file_t *f = fat32_open(path, "r");
     if (!f) return NULL;
 
+    uint16_t magic;
     bmp_header_t header;
     bmp_info_t info;
 
-    if (fat32_read(f, &header, sizeof(header)) != sizeof(header)) {
+    if (fat32_read(f, &magic, sizeof(magic)) != sizeof(magic)) {
         fat32_close(f);
         return NULL;
     }
 
-    if (header.type == 0xD8FF) {
+    if (magic == 0) {
+        uint8_t *image = gfx_load_ico_file(f, out_width, out_height);
+        fat32_close(f);
+        return image;
+    }
+
+    if (magic == 0xD8FF) {
         if (fat32_seek(f, 0) != 0) {
             fat32_close(f);
             return NULL;
@@ -102,7 +324,8 @@ uint8_t* gfx_load_bmp_to_buffer(const char *path, int *out_width, int *out_heigh
         return image;
     }
 
-    if (header.type != 0x4D42) {
+    if (magic != 0x4D42 || fat32_seek(f, 0) != 0 ||
+        fat32_read(f, &header, sizeof(header)) != sizeof(header)) {
         fat32_close(f);
         return NULL;
     }
