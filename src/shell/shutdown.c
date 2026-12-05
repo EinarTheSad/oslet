@@ -38,9 +38,9 @@ static int shutdown_init(prog_instance_t *inst) {
         }
     }
 
-    int resp = sys_win_msgbox("This will end your osLET session.",
-                              "ICON=SHUTDOWN;Power off|Reboot|Cancel",
-                              "Shutdown");
+    int resp = sys_win_msgbox_preserve("This will end your osLET session.",
+                                       "ICON=SHUTDOWN;Power off|Reboot|Cancel",
+                                       "Shutdown");
 
     if (resp == 1 || resp == 2) {
         progman_kill_tasks();

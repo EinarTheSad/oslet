@@ -218,6 +218,10 @@ typedef struct {
 #define SYS_WIN_TEXTBOX_SELECT_RANGE 0x0B29
 #define SYS_WIN_DISPLAY_CONFIRM      0x0B2A
 #define SYS_WIN_SET_SIZE             0x0B2B
+#define SYS_WIN_IMAGE_CLIPBOARD_SET  0x0B2C
+#define SYS_WIN_IMAGE_CLIPBOARD_INFO 0x0B2D
+#define SYS_WIN_IMAGE_CLIPBOARD_GET  0x0B2E
+#define SYS_WIN_MSGBOX_PRESERVE      0x0B2F
 
 typedef enum {
     SYS_WIN_EVENT_NONE = 0,
@@ -356,6 +360,36 @@ typedef struct {
     uint16_t w;
     uint16_t h;
 } sys_picturebox_buffer_t;
+
+/* One palette index and one 0/1 mask byte per pixel. GET requires the
+   generation returned by INFO and buffers of at least capacity bytes. */
+typedef struct {
+    uint32_t width, height, capacity, generation;
+    uint8_t palette[16][3];
+    uint8_t *pixels;
+    uint8_t *mask;
+} sys_image_clipboard_t;
+
+static inline int sys_image_clipboard_set(const sys_image_clipboard_t *image) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret)
+                     : "a"(SYS_WIN_IMAGE_CLIPBOARD_SET), "b"(image) : "memory");
+    return ret;
+}
+
+static inline int sys_image_clipboard_info(sys_image_clipboard_t *image) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret)
+                     : "a"(SYS_WIN_IMAGE_CLIPBOARD_INFO), "b"(image) : "memory");
+    return ret;
+}
+
+static inline int sys_image_clipboard_get(sys_image_clipboard_t *image) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret)
+                     : "a"(SYS_WIN_IMAGE_CLIPBOARD_GET), "b"(image) : "memory");
+    return ret;
+}
 
 // Control-specific field structures
 typedef struct {
@@ -754,7 +788,7 @@ static inline int sys_resume_other_tasks(void) {
 static inline void* sys_malloc(size_t size) {
     void* ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_MEM_ALLOC), "b"(size));
-    return ret;
+    return ret == (void*)-1 ? NULL : ret;
 }
 
 static inline void sys_free(void* ptr) {
@@ -1222,6 +1256,13 @@ static inline void sys_mouse_busy_end(void) {
 static inline int sys_win_msgbox(const char *msg, const char *btn, const char *title) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_WIN_MSGBOX), "b"(msg), "c"(btn), "d"(title));
+    return ret;
+}
+
+static inline int sys_win_msgbox_preserve(const char *msg, const char *btn, const char *title) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_WIN_MSGBOX_PRESERVE),
+                     "b"(msg), "c"(btn), "d"(title) : "memory");
     return ret;
 }
 
