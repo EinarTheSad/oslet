@@ -5,6 +5,7 @@
 #define FAT32_MAX_PATH 256
 #define FAT32_MAX_OPEN_FILES 32
 #define FAT32_MAX_VOLUMES 4
+#define FAT32_NOT_FOUND (-2)
 
 #define FAT_ATTR_READ_ONLY 0x01
 #define FAT_ATTR_HIDDEN    0x02
@@ -63,9 +64,10 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size);
 int fat32_write(fat32_file_t *file, const void *buffer, size_t size);
 int fat32_seek(fat32_file_t *file, uint32_t offset);
 uint32_t fat32_tell(fat32_file_t *file);
-void fat32_close(fat32_file_t *file);
+int fat32_close(fat32_file_t *file);
 
 int fat32_list_dir(const char *path, fat32_dirent_t *entries, int max_entries);
+int fat32_list_dir_at(const char *path, fat32_dirent_t *entries, int max_entries, uint32_t offset);
 int fat32_mkdir(const char *path);
 int fat32_rmdir(const char *path);
 int fat32_unlink(const char *path);

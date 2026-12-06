@@ -1,9 +1,7 @@
 #include "icon.h"
-#include "bitmap.h"
 #include "wm_config.h"
 #include "../fonts/bmf.h"
 #include "../drivers/graphics.h"
-#include "../mem/heap.h"
 #include "../syscall.h"
 #include <stddef.h>
 

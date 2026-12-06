@@ -1,7 +1,5 @@
 #include "wm.h"
 #include "window.h"
-#include "menu.h"
-#include "../drivers/mouse.h"
 
 void wm_init(window_manager_t *wm) {
     wm->count = 0;

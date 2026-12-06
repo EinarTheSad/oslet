@@ -88,7 +88,8 @@ static int update_directory_parent(fat32_volume_t *vol, uint32_t directory,
     return result;
 }
 
-static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, int max_entries) {
+static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, int max_entries,
+                                   uint32_t offset) {
     if (!entries || max_entries <= 0) return -1;
 
     uint8_t drive;
@@ -102,6 +103,14 @@ static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, in
     char filename[FAT32_MAX_PATH];
     if (navigate_path(vol, rest, &dir_cluster, filename) != 0) return -1;
 
+    if (strcmp_s(filename, ".") == 0 || strcmp_s(filename, "..") == 0) {
+        size_t len = strlen_s(rest);
+        if (len + 1 >= sizeof(rest)) return -1;
+        rest[len] = '/';
+        rest[len + 1] = '\0';
+        if (navigate_path(vol, rest, &dir_cluster, filename) != 0) return -1;
+    }
+
     if (filename[0] != '\0') {
         fat32_direntry_t entry;
         if (find_in_dir(vol, dir_cluster, filename, &entry, NULL, NULL) != 0) return -1;
@@ -110,15 +119,25 @@ static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, in
         if (dir_cluster == 0) dir_cluster = vol->root_cluster;
     }
 
+    if (!dirop_cluster_valid(vol, dir_cluster) || !vol->bytes_per_sector ||
+        !vol->sectors_per_cluster ||
+        vol->sectors_per_cluster > UINT32_MAX / vol->bytes_per_sector) return -1;
     size_t cluster_size = vol->sectors_per_cluster * vol->bytes_per_sector;
+    if (cluster_size < sizeof(fat32_direntry_t)) return -1;
     uint8_t *cluster_buf = kmalloc(cluster_size);
     if (!cluster_buf) return -1;
 
     int count = 0;
     uint32_t cluster = dir_cluster;
+    uint32_t traversed = 0;
     lfn_state_t lfn = {0};
     
-    while (cluster >= 2 && cluster < FAT32_EOC && count < max_entries) {
+    while (cluster < FAT32_EOC && count < max_entries) {
+        if (!dirop_cluster_valid(vol, cluster) || traversed++ >= vol->data_clusters ||
+            !vol->fat_cache || cluster >= vol->fat_cache_size / 4) {
+            kfree(cluster_buf);
+            return -1;
+        }
         if (read_cluster(vol, cluster, cluster_buf) != 0) {
             kfree(cluster_buf);
             return -1;
@@ -150,8 +169,13 @@ static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, in
                 continue;
             }
             
-            if (dir_entries[i].name[0] == '.' && 
-                (dir_entries[i].name[1] == ' ' || dir_entries[i].name[1] == '.')) {
+            if (dirop_dot_entry(&dir_entries[i], 0) || dirop_dot_entry(&dir_entries[i], 1)) {
+                lfn.valid = 0;
+                continue;
+            }
+
+            if (offset) {
+                offset--;
                 lfn.valid = 0;
                 continue;
             }
@@ -193,7 +217,7 @@ static int fat32_list_dir_unlocked(const char *path, fat32_dirent_t *entries, in
             lfn.valid = 0;
         }
         
-        cluster = get_next_cluster(vol, cluster);
+        if (count < max_entries) cluster = get_next_cluster(vol, cluster);
     }
     
     kfree(cluster_buf);
@@ -524,15 +548,28 @@ static int fat32_stat_unlocked(const char *path, fat32_dirent_t *entry) {
     
     fat32_volume_t *vol = get_volume(drive);
     if (!vol) return -1;
+
+    size_t len = strlen_s(rest);
+    int trailing_slash = len > 0 && rest[len - 1] == '/';
+    while (len > 0 && rest[len - 1] == '/') rest[--len] = '\0';
     
     uint32_t dir_cluster;
     char filename[FAT32_MAX_PATH];
-    if (navigate_path(vol, rest, &dir_cluster, filename) != 0) return -1;
+    int result = navigate_path(vol, rest, &dir_cluster, filename);
+    if (result != 0) return result;
+
+    if (strcmp_s(filename, ".") == 0 || strcmp_s(filename, "..") == 0) {
+        if (len + 1 >= sizeof(rest)) return -1;
+        rest[len] = '/';
+        rest[len + 1] = '\0';
+        result = navigate_path(vol, rest, &dir_cluster, filename);
+        if (result != 0) return result;
+    }
     
     if (filename[0] == '\0') {
         strcpy_s(entry->name, "/", sizeof(entry->name));
         entry->size = 0;
-        entry->first_cluster = vol->root_cluster;
+        entry->first_cluster = dir_cluster;
         entry->mtime = 0;
         entry->mdate = 0;
         entry->is_directory = 1;
@@ -541,7 +578,9 @@ static int fat32_stat_unlocked(const char *path, fat32_dirent_t *entry) {
     }
     
     fat32_direntry_t raw_entry;
-    if (find_in_dir(vol, dir_cluster, filename, &raw_entry, NULL, NULL) != 0) return -1;
+    result = find_in_dir(vol, dir_cluster, filename, &raw_entry, NULL, NULL);
+    if (result != 0) return result;
+    if (trailing_slash && !(raw_entry.attr & FAT_ATTR_DIRECTORY)) return -1;
     
     strcpy_s(entry->name, filename, sizeof(entry->name));
     entry->size = raw_entry.file_size;
@@ -607,7 +646,14 @@ static int fat32_chdir_unlocked(const char *path) {
 
 int fat32_list_dir(const char *path, fat32_dirent_t *entries, int max_entries) {
     fat32_acquire();
-    int ret = fat32_list_dir_unlocked(path, entries, max_entries);
+    int ret = fat32_list_dir_unlocked(path, entries, max_entries, 0);
+    fat32_release();
+    return ret;
+}
+
+int fat32_list_dir_at(const char *path, fat32_dirent_t *entries, int max_entries, uint32_t offset) {
+    fat32_acquire();
+    int ret = fat32_list_dir_unlocked(path, entries, max_entries, offset);
     fat32_release();
     return ret;
 }

@@ -383,7 +383,8 @@ void schedule(void) {
 void task_tick(void) {
     if (!tasking_enabled || !current_task) return;
     if (current_task->state != TASK_RUNNING) return;
-    
+    current_task->cpu_ticks++;
+
     if (current_task->quantum_remaining > 0) {
         current_task->quantum_remaining--;
     }

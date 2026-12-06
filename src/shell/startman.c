@@ -3,7 +3,6 @@
 #include "../syscall.h"
 #include "../win/wm_config.h"
 #include "../lib/string.h"
-#include "../lib/elf.h"
 #include "../lib/app.h"
 
 #define CTRL_APP_BASE 100

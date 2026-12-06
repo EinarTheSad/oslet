@@ -1,7 +1,6 @@
 #include "../../syscall.h"
 #include "../../lib/stdio.h"
 #include "../../lib/string.h"
-#include "../../lib/elf.h"
 #include "../../lib/app.h"
 #include "../../drivers/keyboard.h"
 #include "../../win/wm_config.h"

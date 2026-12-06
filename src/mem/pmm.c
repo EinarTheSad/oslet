@@ -4,7 +4,6 @@
 #include "early_alloc.h"
 #include <stdint.h>
 #include <stdbool.h>
-#include "../irq/io.h"
 #include "../console.h"
 #include "paging.h"
 #include "../arch/multiboot.h"

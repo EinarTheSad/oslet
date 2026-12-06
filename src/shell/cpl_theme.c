@@ -1,7 +1,6 @@
 #include "progmod.h"
 #include "progman.h"
 #include "../syscall.h"
-#include "../lib/string.h"
 #include "../lib/stdlib.h"
 #include "../lib/ini.h"
 #include "../lib/stdio.h"

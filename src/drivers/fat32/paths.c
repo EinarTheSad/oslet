@@ -104,6 +104,11 @@ int navigate_path(fat32_volume_t *vol, const char *path, uint32_t *out_dir_clust
 
         if (token[0] != '\0') {
             if (strcmp_s(token, "..") == 0) {
+                if (*out_dir_cluster == vol->root_cluster) {
+                    *next = save;
+                    token = save ? (next + 1) : next;
+                    continue;
+                }
                 size_t cluster_size = vol->sectors_per_cluster * vol->bytes_per_sector;
                 if (cluster_size < 2 * sizeof(fat32_direntry_t) ||
                     cluster_size / sizeof(fat32_direntry_t) < 2 ||
@@ -133,8 +138,8 @@ int navigate_path(fat32_volume_t *vol, const char *path, uint32_t *out_dir_clust
             } else if (strcmp_s(token, ".") != 0) {
                 if (!path_cluster_valid(vol, *out_dir_cluster)) return -1;
                 fat32_direntry_t entry;
-                if (find_in_dir(vol, *out_dir_cluster, token, &entry, NULL, NULL) != 0)
-                    return -1;
+                int result = find_in_dir(vol, *out_dir_cluster, token, &entry, NULL, NULL);
+                if (result != 0) return result;
                 if (!(entry.attr & FAT_ATTR_DIRECTORY))
                     return -1;
                 *out_dir_cluster = ((uint32_t)entry.first_cluster_high << 16) | entry.first_cluster_low;

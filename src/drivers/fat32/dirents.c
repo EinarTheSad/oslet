@@ -23,6 +23,11 @@ static void encode_lfn_entry(lfn_entry_t *lfn, const char *name,
 
 int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name, 
                        fat32_direntry_t *out, uint32_t *out_cluster, uint32_t *out_offset) {
+    if (!vol || !name || !out || !vol->bytes_per_sector ||
+        !vol->sectors_per_cluster ||
+        vol->sectors_per_cluster > UINT32_MAX / vol->bytes_per_sector ||
+        dir_cluster < 2 || dir_cluster >= FAT32_EOC ||
+        dir_cluster - 2 >= vol->data_clusters) return -1;
     char search[11];
     parse_filename(name, search);
     const char *dot = NULL;
@@ -43,12 +48,20 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     int short_query = dots <= 1 && base_len <= 8 && ext_len <= 3;
     
     size_t cluster_size = vol->sectors_per_cluster * vol->bytes_per_sector;
+    if (cluster_size < sizeof(fat32_direntry_t)) return -1;
     uint8_t *cluster_buf = kmalloc(cluster_size);
     if (!cluster_buf) return -1;
     
     uint32_t cluster = dir_cluster;
+    uint32_t traversed = 0;
     lfn_state_t lfn = {0};
-    while (cluster >= 2 && cluster < FAT32_EOC) {
+    while (cluster < FAT32_EOC) {
+        if (cluster < 2 || cluster - 2 >= vol->data_clusters ||
+            traversed++ >= vol->data_clusters || !vol->fat_cache ||
+            cluster >= vol->fat_cache_size / 4) {
+            kfree(cluster_buf);
+            return -1;
+        }
         if (read_cluster(vol, cluster, cluster_buf) != 0) {
             kfree(cluster_buf);
             return -1;
@@ -59,7 +72,7 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
         for (uint32_t i = 0; i < count; i++) {
             if (entries[i].name[0] == 0x00) {
                 kfree(cluster_buf);
-                return -1;
+                return FAT32_NOT_FOUND;
             }
             if ((uint8_t)entries[i].name[0] == 0xE5) {
                 lfn.valid = 0;
@@ -110,7 +123,7 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     }
     
     kfree(cluster_buf);
-    return -1;
+    return FAT32_NOT_FOUND;
 }
 
 int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name, 
@@ -129,7 +142,7 @@ int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     }
     alias[alias_len] = '\0';
     fat32_direntry_t existing;
-    if (find_in_dir(vol, dir_cluster, alias, &existing, NULL, NULL) == 0)
+    if (find_in_dir(vol, dir_cluster, alias, &existing, NULL, NULL) != FAT32_NOT_FOUND)
         return -1;
     
     int name_len = strlen_s(name);

@@ -2,7 +2,6 @@
 #include "ahci.h"
 #include "usb.h"
 #include "../irq/io.h"
-#include "../console.h"
 #include "../task/task.h"
 #include "../task/timer.h"
 

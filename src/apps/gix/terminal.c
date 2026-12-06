@@ -7,7 +7,6 @@
 #include "../../lib/app.h"
 #include "../../lib/display.h"
 #include "../../win/wm_config.h"
-#include "../../drivers/keyboard.h"
 #include "../../lib/elf.h"  /* needed for mode detection */
 
 OSLET_APP("Terminal", OSLET_KIND_GIX, "C:/ICONS/TERMINAL.ICO", OSLET_APP_FLAG_NONE);
@@ -638,10 +637,11 @@ void _start(void) {
     char spawn_path[128];
     char spawn_args[256];
     strcpy(spawn_path, "C:/SHELL.ELF");
-    spawn_args[0] = '\0';
+    strcpy(spawn_args, "/terminal");
     
     char args[256];
     if (sys_getargs(args, sizeof(args)) && args[0]) {
+        spawn_args[0] = '\0';
         /* Parse: first token is the program path, rest are its arguments */
         int i = 0;
         int j = 0;

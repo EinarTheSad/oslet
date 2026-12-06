@@ -1,5 +1,4 @@
 #include "wallpaper.h"
-#include "rect.h"
 #include "../win/wm_config.h"
 
 int wallpaper_cache(const char *path, gfx_cached_bmp_t *out, int *out_x, int *out_y, int mode) {

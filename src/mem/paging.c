@@ -146,6 +146,16 @@ int paging_is_mapped(uintptr_t vaddr) {
     return (pte & P_PRESENT) ? 1 : 0;
 }
 
+int paging_is_writable(uintptr_t vaddr) {
+    if (!current_pd_phys || (vaddr & 0xFFF)) return 0;
+    uint32_t *pd = (uint32_t*)current_pd_phys;
+    uint32_t pde = pd[pd_index(vaddr)];
+    if ((pde & (P_PRESENT | P_RW)) != (P_PRESENT | P_RW)) return 0;
+    uint32_t *pt = (uint32_t*)(pde & 0xFFFFF000u);
+    uint32_t pte = pt[pt_index(vaddr)];
+    return (pte & (P_PRESENT | P_RW)) == (P_PRESENT | P_RW);
+}
+
 int paging_get_physical(uintptr_t vaddr, uintptr_t *out_paddr) {
     if (!out_paddr || !current_pd_phys || (vaddr & 0xFFF)) return -1;
     uint32_t *pd = (uint32_t*)current_pd_phys;

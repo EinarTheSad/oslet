@@ -1,6 +1,5 @@
 #include "rtc.h"
 #include "irq/io.h"
-#include "console.h"
 
 #define CMOS_ADDRESS 0x70
 #define CMOS_DATA    0x71

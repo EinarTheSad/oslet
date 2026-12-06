@@ -85,11 +85,23 @@ static int sys_range_writable(uint32_t addr, size_t size) {
     return sys_range_mapped(addr, size);
 }
 
+static int sys_range_output_writable(uint32_t addr, size_t size) {
+    if (!sys_range_mapped(addr, size)) return 0;
+    if (!size) return 1;
+    uint32_t page = addr & ~(PAGE_SIZE - 1);
+    uint32_t last = (addr + size - 1) & ~(PAGE_SIZE - 1);
+    for (;;) {
+        if (!paging_is_writable(page)) return 0;
+        if (page == last) return 1;
+        page += PAGE_SIZE;
+    }
+}
+
 int sys_copy_string(char *dst, uint32_t src, size_t dst_size) {
     if (!dst || !src || dst_size == 0) return -1;
 
     for (size_t i = 0; i < dst_size - 1; i++) {
-        if (!sys_range_mapped(src + (uint32_t)i, 1)) {
+        if (i > UINT32_MAX - src || !sys_range_mapped(src + (uint32_t)i, 1)) {
             dst[0] = '\0';
             return -1;
         }
@@ -220,6 +232,27 @@ static uint32_t handle_console(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t
     char text_buf[1024];
 
     task_t *cur = task_get_current();
+    if (al == 0x08) {
+        uint32_t flags = sys_irq_save();
+        if (!cur || !sys_range_output_writable(ebx, sizeof(sys_console_info_t))) {
+            sys_irq_restore(flags);
+            return (uint32_t)-1;
+        }
+        sys_console_info_t info = { 80, 25, 0 };
+        vconsole_t *vc = cur->vconsole;
+        if (vc) {
+            if (!vc->active) {
+                sys_irq_restore(flags);
+                return (uint32_t)-1;
+            }
+            info.cols = vc->cols;
+            info.rows = vc->rows;
+            info.is_virtual = 1;
+        }
+        memcpy_s((void*)ebx, &info, sizeof(info));
+        sys_irq_restore(flags);
+        return 0;
+    }
     if (cur && cur->vconsole) {
         vconsole_t *vc = (vconsole_t *)cur->vconsole;
         if (!vc->active) return (uint32_t)-1;
@@ -421,6 +454,16 @@ static uint32_t handle_process(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t
     }
 }
 
+static void copy_dirent(sys_dirent_t *out, const fat32_dirent_t *entry) {
+    memcpy_s(out->name, entry->name, sizeof(out->name));
+    out->size = entry->size;
+    out->first_cluster = entry->first_cluster;
+    out->mtime = entry->mtime;
+    out->mdate = entry->mdate;
+    out->is_directory = entry->is_directory;
+    out->attr = entry->attr;
+}
+
 static uint32_t handle_file(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t edx) {
     char path[FAT32_MAX_PATH];
     char path2[FAT32_MAX_PATH];
@@ -430,13 +473,26 @@ static uint32_t handle_file(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t ed
         case 0x00: {
             if (sys_copy_string(path, ebx, sizeof(path)) != 0) return (uint32_t)-1;
             if (sys_copy_string(mode, ecx, sizeof(mode)) != 0) return (uint32_t)-1;
+
+            int fd = -1;
+            if (mode[0] == 'x') {
+                fd = fd_alloc(NULL);
+                if (fd < 0) return (uint32_t)-1;
+            }
             
             fat32_file_t *file = fat32_open(path, mode);
             if (!file) {
+                if (fd >= 0) fd_free(fd);
                 return (uint32_t)-1;
             }
             
-            int fd = fd_alloc(file);
+            if (fd >= 0) {
+                FD_CRITICAL_BEGIN;
+                fd_table[fd].file = file;
+                FD_CRITICAL_END;
+            } else {
+                fd = fd_alloc(file);
+            }
             if (fd < 0) {
                 fat32_close(file);
                 return (uint32_t)-1;
@@ -448,9 +504,9 @@ static uint32_t handle_file(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t ed
             fat32_file_t *file = fd_get((int)ebx);
             if (!file) return (uint32_t)-1;
             
-            fat32_close(file);
+            int result = fat32_close(file);
             fd_free((int)ebx);
-            return 0;
+            return (uint32_t)result;
         }
             
         case 0x02: {
@@ -492,6 +548,17 @@ static uint32_t handle_file(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t ed
             if (sys_copy_string(path2, ecx, sizeof(path2)) != 0) return (uint32_t)-1;
             int result = fat32_rename(path, path2);
             return (uint32_t)result;
+        }
+
+        case 0x07: {
+            fat32_dirent_t entry;
+            if (sys_copy_string(path, ebx, sizeof(path)) != 0 ||
+                !sys_range_output_writable(ecx, sizeof(sys_dirent_t))) return (uint32_t)-1;
+            memset_s(&entry, 0, sizeof(entry));
+            int result = fat32_stat(path, &entry);
+            if (result != 0) return (uint32_t)result;
+            copy_dirent((sys_dirent_t*)ecx, &entry);
+            return 0;
         }
             
         default:
@@ -550,6 +617,23 @@ static uint32_t handle_dir(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t edx
                 }
             }
             
+            kfree(fat_entries);
+            return count;
+        }
+
+        case 0x05: {
+            sys_readdir_request_t request;
+            if (sys_copy_string(path, ebx, sizeof(path)) != 0 ||
+                !sys_range_mapped(ecx, sizeof(request))) return -1;
+            memcpy_s(&request, (const void*)ecx, sizeof(request));
+            if (request.max == 0 || request.max > 256 ||
+                request.offset > UINT32_MAX - request.max ||
+                !sys_range_output_writable((uint32_t)request.entries,
+                                           sizeof(sys_dirent_t) * request.max)) return -1;
+            fat32_dirent_t *fat_entries = kmalloc(sizeof(fat32_dirent_t) * request.max);
+            if (!fat_entries) return -1;
+            int count = fat32_list_dir_at(path, fat_entries, (int)request.max, request.offset);
+            for (int i = 0; i < count; i++) copy_dirent(&request.entries[i], &fat_entries[i]);
             kfree(fat_entries);
             return count;
         }
@@ -678,6 +762,8 @@ static uint32_t handle_time(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t ed
             return -1;
     }
 }
+
+static uint32_t user_alloc_bytes(uint32_t tid);
 
 static __attribute__((noinline, noclone)) uint32_t handle_info(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t edx) {
     (void)edx;
@@ -1132,6 +1218,50 @@ static __attribute__((noinline, noclone)) uint32_t handle_info(uint32_t al, uint
             return pending;
         }
 
+        case 0x09: {
+            int max = (int)ecx;
+            if (max <= 0) return 0;
+            if (max > 64) max = 64;
+            if (!sys_range_output_writable(ebx, sizeof(sys_taskstats_t) * (size_t)max)) return -1;
+
+            sys_taskstats_t *tasks = (sys_taskstats_t *)ebx;
+            uint32_t eflags = sys_irq_save();
+            task_t *start = task_get_current();
+            if (!start) {
+                sys_irq_restore(eflags);
+                return 0;
+            }
+            uint32_t ticks = timer_get_ticks();
+            int count = 0;
+            task_t *t = start;
+            do {
+                if (t->state != TASK_TERMINATED) {
+                    sys_taskstats_t *out = &tasks[count++];
+                    out->tid = t->tid;
+                    memcpy_s(out->name, t->name, sizeof(out->name));
+                    out->name[sizeof(out->name) - 1] = '\0';
+                    out->state = (uint8_t)t->state;
+                    out->priority = (uint8_t)t->priority;
+                    out->cpu_ticks = t->cpu_ticks;
+                    out->sample_ticks = ticks;
+                    uint32_t bytes = t->stack ? TASK_STACK_SIZE : 0;
+                    if (t->exec_slot >= 0 && t->exec_end > t->exec_base) {
+                        uint32_t addr = t->exec_base & ~(PAGE_SIZE - 1);
+                        while (addr < t->exec_end) {
+                            if (paging_is_mapped(addr)) bytes += PAGE_SIZE;
+                            addr += PAGE_SIZE;
+                        }
+                    }
+                    uint32_t allocated = user_alloc_bytes(t->tid);
+                    out->tracked_bytes = allocated > UINT32_MAX - bytes
+                        ? UINT32_MAX : bytes + allocated;
+                }
+                t = t->next;
+            } while (t != start && count < max);
+            sys_irq_restore(eflags);
+            return count;
+        }
+
         default:
             return -1;
     }
@@ -1145,6 +1275,17 @@ typedef struct {
 } user_alloc_t;
 
 static user_alloc_t user_allocs[256];
+
+static uint32_t user_alloc_bytes(uint32_t tid) {
+    uint32_t total = 0;
+    for (int i = 0; i < (int)(sizeof(user_allocs) / sizeof(user_allocs[0])); i++) {
+        if (user_allocs[i].live && user_allocs[i].owner_tid == tid) {
+            if (user_allocs[i].size > UINT32_MAX - total) return UINT32_MAX;
+            total += user_allocs[i].size;
+        }
+    }
+    return total;
+}
 
 static user_alloc_t *user_alloc_lookup(void *ptr) {
     for (int i = 0; i < (int)(sizeof(user_allocs) / sizeof(user_allocs[0])); i++) {

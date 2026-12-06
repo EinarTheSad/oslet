@@ -468,9 +468,6 @@ size_t kbd_getline(char* out, size_t maxlen) {
             for (size_t i = cursor; i < n; i++) {
                 putchar('\b');
             }
-        } else {
-            putchar('\n');
-            break;
         }
     }
 

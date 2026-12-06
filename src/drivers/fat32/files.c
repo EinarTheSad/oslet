@@ -66,12 +66,25 @@ fat32_file_t* fat32_open(const char *path, const char *mode) {
     int found = find_in_dir(vol, dir_cluster, filename, &entry, NULL, NULL);
 
     if ((mode[0] == 'r' && found != 0) ||
-        (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a')) {
+        (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a' && mode[0] != 'x')) {
         fat32_release();
         return NULL;
     }
 
-    if (mode[0] == 'w') {
+    if (mode[0] == 'x') {
+        if (found != FAT32_NOT_FOUND || strcmp_s(filename, ".") == 0 ||
+            strcmp_s(filename, "..") == 0 || strlen_s(rest) + 4 > sizeof(file->path) ||
+            add_dir_entry(vol, dir_cluster, filename, 0, 0, FAT_ATTR_ARCHIVE) != 0) {
+            fat32_release();
+            return NULL;
+        }
+        if (sync_fat(vol) != 0) {
+            fat32_release();
+            return NULL;
+        }
+        file->first_cluster = 0;
+        file->size = 0;
+    } else if (mode[0] == 'w') {
         if (found != 0) {
             uint32_t new_cluster = alloc_cluster(vol);
             if (new_cluster == 0) {
@@ -149,8 +162,15 @@ fat32_file_t* fat32_open(const char *path, const char *mode) {
     }
     file->in_use = 1;
     file->drive = drive;
-    file->mode = mode[0];
-    strcpy_s(file->path, path, sizeof(file->path));
+    file->mode = mode[0] == 'x' ? 'w' : mode[0];
+    if (mode[0] == 'x') {
+        file->path[0] = drive;
+        file->path[1] = ':';
+        file->path[2] = '/';
+        strcpy_s(file->path + 3, rest, sizeof(file->path) - 3);
+    } else {
+        strcpy_s(file->path, path, sizeof(file->path));
+    }
 
     fat32_release();
     return file;
@@ -416,20 +436,22 @@ uint32_t fat32_tell(fat32_file_t *file) {
     return file ? file->position : 0;
 }
 
-void fat32_close(fat32_file_t *file) {
-    if (!file || !file->in_use) return;
+int fat32_close(fat32_file_t *file) {
+    if (!file || !file->in_use) return -1;
     
     fat32_acquire();
+    int result = 0;
     
     if (file->mode == 'w' || file->mode == 'a') {
         fat32_volume_t *vol = get_volume(file->drive);
+        result = -1;
         if (vol) {
-            if (sync_fat(vol) != 0)
-                printf("Failed to sync FAT\n");
+            int fat_result = sync_fat(vol);
             
             uint8_t drive;
             char rest[FAT32_MAX_PATH];
-            if (parse_path(file->path, &drive, rest, sizeof(rest)) == 0) {
+            if (parse_path(file->path, &drive, rest, sizeof(rest)) == 0 &&
+                drive == file->drive) {
                 uint32_t dir_cluster;
                 char filename[FAT32_MAX_PATH];
                 if (navigate_path(vol, rest, &dir_cluster, filename) == 0) {
@@ -438,9 +460,9 @@ void fat32_close(fat32_file_t *file) {
                     
                     if (find_in_dir(vol, dir_cluster, filename, &entry, &cluster, &offset) == 0) {
                         uint32_t cluster_size;
-                        if (file_cluster_size(vol, &cluster_size) != 0) {
-                            printf("Invalid FAT cluster size while closing file\n");
-                        } else {
+                        if (file_cluster_size(vol, &cluster_size) == 0 &&
+                            cluster_size >= sizeof(fat32_direntry_t) &&
+                            offset <= cluster_size - sizeof(fat32_direntry_t)) {
                             uint8_t *cluster_buf = kmalloc(cluster_size);
                             if (cluster_buf) {
                                 if (read_cluster(vol, cluster, cluster_buf) == 0) {
@@ -457,9 +479,8 @@ void fat32_close(fat32_file_t *file) {
                                     entries[idx].modified_date = fat_date;
                                     entries[idx].accessed_date = fat_date;
 
-                                    if (write_cluster(vol, cluster, cluster_buf) != 0) {
-                                        printf("Failed to write directory entry\n");
-                                    }
+                                    if (write_cluster(vol, cluster, cluster_buf) == 0 &&
+                                        fat_result == 0) result = 0;
                                 }
                                 kfree(cluster_buf);
                             }
@@ -472,4 +493,6 @@ void fat32_close(fat32_file_t *file) {
     
     file->in_use = 0;
     fat32_release();
+    if (result != 0) printf("Failed to close FAT file\n");
+    return result;
 }

@@ -3,7 +3,6 @@
 
 #include <stdarg.h>
 #include <stddef.h>
-#include <stdint.h>
 
 #define COLOR_BLACK         0x00
 #define COLOR_BLUE          0x01

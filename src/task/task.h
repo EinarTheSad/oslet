@@ -33,6 +33,7 @@ typedef struct task {
     task_priority_t priority;
     uint32_t sleep_until_ticks;
     uint32_t quantum_remaining;
+    uint32_t cpu_ticks;
     msg_queue_t msg_queue;
     uint32_t parent_tid;
     uint32_t child_tid;

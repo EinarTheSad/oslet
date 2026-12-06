@@ -1,6 +1,5 @@
 #include "mouse.h"
 #include "graphics.h"
-#include "../mem/heap.h"
 #include "../irq/io.h"
 
 #define CURSOR_MAX_W 32

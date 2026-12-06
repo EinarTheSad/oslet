@@ -1,6 +1,5 @@
 #pragma once
 
-#include <stddef.h>
 #include "../syscall.h"
 
 typedef int (*gix_app_event_fn)(void *form, const sys_win_event_t *event, void *userdata);

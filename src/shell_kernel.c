@@ -1,11 +1,9 @@
-#include <stdbool.h>
 #include "console.h"
 #include "drivers/graphics/vga.h"
 #include "drivers/fat32.h"
 #include "drivers/graphics.h"
 #include "task/task.h"
 #include "task/timer.h"
-#include "mem/heap.h"
 
 int bootscreen(void) {
     /* Avoid switching to graphics mode if BOOT.BMP does not exist */

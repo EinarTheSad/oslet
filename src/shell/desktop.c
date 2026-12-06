@@ -2,7 +2,6 @@
 #include "../win/wm_config.h"
 #include "../lib/wallpaper.h"
 #include "../lib/rect.h"
-#include "../lib/stdio.h"
 #include "../lib/stdlib.h"
 #include "../lib/string.h"
 #include "../lib/ini.h"

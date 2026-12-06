@@ -308,9 +308,6 @@ size_t vc_getline(vconsole_t *vc, char *buf, size_t maxlen) {
             for (size_t i = cursor; i < n; i++) vc_putchar(vc, buf[i]);
             cursor++;
             for (size_t i = cursor; i < n; i++) vc_putchar(vc, '\b');
-        } else {
-            vc_putchar(vc, '\n');
-            break;
         }
     }
 

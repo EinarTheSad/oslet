@@ -1,6 +1,5 @@
 #include "../../syscall.h"
 #include "../../lib/stdio.h"
-#include "../../lib/string.h"
 #include "../../lib/app.h"
 #include "../../lib/gix_app.h"
 

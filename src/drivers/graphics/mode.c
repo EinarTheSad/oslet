@@ -1,5 +1,4 @@
 #include "gpriv.h"
-#include "../../lib/string.h"
 #include "../../fonts/mono8x16.h"
 #include "../../mem/paging.h"
 #include "../../mem/pmm.h"

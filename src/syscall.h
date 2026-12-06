@@ -19,6 +19,13 @@ typedef rtc_time_t sys_time_t;
 #define SYS_CONSOLE_SETCUR  0x0105
 #define SYS_CONSOLE_GETCUR  0x0106
 #define SYS_CONSOLE_BLIT   0x0107
+#define SYS_CONSOLE_INFO    0x0108
+
+typedef struct {
+    uint32_t cols;
+    uint32_t rows;
+    uint32_t is_virtual;
+} sys_console_info_t;
 
 /* AH = 02h - Process Control */
 #define SYS_PROC_EXIT       0x0200
@@ -47,6 +54,8 @@ static inline int sys_proc_set_icon(int tid, const char *icon_path) {
 #define SYS_FILE_SEEK       0x0304
 #define SYS_FILE_DELETE     0x0305
 #define SYS_FILE_RENAME     0x0306
+#define SYS_FILE_STAT       0x0307
+#define SYS_STAT_NOT_FOUND  (-2)
 
 /* AH = 04h - Directory Operations */
 #define SYS_DIR_CHDIR       0x0400
@@ -54,6 +63,7 @@ static inline int sys_proc_set_icon(int tid, const char *icon_path) {
 #define SYS_DIR_MKDIR       0x0402
 #define SYS_DIR_RMDIR       0x0403
 #define SYS_DIR_LIST        0x0404
+#define SYS_DIR_LIST_AT     0x0405
 
 /* AH = 05h - IPC */
 #define SYS_IPC_SEND        0x0500
@@ -78,6 +88,7 @@ static inline int sys_proc_set_icon(int tid, const char *icon_path) {
 #define SYS_INFO_CPU        0x0806  /* Returns vendor, model and MHz */
 #define SYS_INFO_REQUEST_TEXTMODE 0x0807
 #define SYS_INFO_TAKE_TEXTMODE_REQUEST 0x0808
+#define SYS_INFO_TASK_STATS 0x0809
 
 /* AH = 09h - Graphics */
 #define SYS_GFX_ENTER       0x0900
@@ -617,6 +628,12 @@ typedef struct {
 } sys_dirent_t;
 
 typedef struct {
+    sys_dirent_t *entries;
+    uint32_t max;
+    uint32_t offset;
+} sys_readdir_request_t;
+
+typedef struct {
     uint32_t total_kb;
     uint32_t free_kb;
     uint32_t used_kb;
@@ -638,6 +655,16 @@ typedef struct {
     uint8_t state;
     uint8_t priority;
 } sys_taskinfo_t;
+
+typedef struct {
+    uint32_t tid;
+    char name[32];
+    uint8_t state;
+    uint8_t priority;
+    uint32_t cpu_ticks;      /* Timer ticks charged to this task. */
+    uint32_t sample_ticks;   /* System tick at the snapshot. */
+    uint32_t tracked_bytes;   /* Mapped image, task stack and requested allocations. */
+} sys_taskstats_t;
 
 /* CPU information: vendor string (12 chars + NUL), model string, and measured MHz */
 typedef struct {
@@ -726,6 +753,13 @@ static inline void sys_console_blit(const uint8_t *chars, const uint8_t *attrs) 
     __asm__ volatile("int $0x80" :: "a"(SYS_CONSOLE_BLIT), "b"(chars), "c"(attrs) : "memory");
 }
 
+/* Returns 0 on success, -1 on invalid output or an inactive console. */
+static inline int sys_console_info(sys_console_info_t *out) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_CONSOLE_INFO), "b"(out) : "memory");
+    return ret;
+}
+
 static inline void sys_exit(void) {
     __asm__ volatile("int $0x80" :: "a"(SYS_PROC_EXIT));
 }
@@ -809,12 +843,14 @@ static inline void sys_yield(void) {
     __asm__ volatile("int $0x80" :: "a"(SYS_PROC_YIELD));
 }
 
+/* Mode "x" creates a writable file only if no matching entry exists. */
 static inline int sys_open(const char *path, const char *mode) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_FILE_OPEN), "b"(path), "c"(mode));
     return ret;
 }
 
+/* Returns 0 on success or -1 on failure; the descriptor is released either way. */
 static inline int sys_close(int fd) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_FILE_CLOSE), "b"(fd));
@@ -845,6 +881,14 @@ static inline int sys_rename(const char *oldpath, const char *newpath) {
     return ret;
 }
 
+/* Returns 0 on success, SYS_STAT_NOT_FOUND for a missing component, or -1
+ * for other errors. Root and resolved "."/".." entries have synthetic metadata. */
+static inline int sys_stat(const char *path, sys_dirent_t *out) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_FILE_STAT), "b"(path), "c"(out) : "memory");
+    return ret;
+}
+
 static inline int sys_chdir(const char *path) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_CHDIR), "b"(path));
@@ -853,7 +897,7 @@ static inline int sys_chdir(const char *path) {
 
 static inline char* sys_getcwd(char *buf, uint32_t size) {
     char *ret;
-    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_GETCWD), "b"(buf), "c"(size));
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_GETCWD), "b"(buf), "c"(size) : "memory");
     return ret;
 }
 
@@ -872,6 +916,16 @@ static inline int sys_rmdir(const char *path) {
 static inline int sys_readdir(const char *path, sys_dirent_t *entries, int max) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_LIST), "b"(path), "c"(entries), "d"(max) : "memory");
+    return ret;
+}
+
+/* Offset counts visible entries. Advance it by the return value; 0 means end.
+ * max must be 1..256 and offset + max must fit in uint32_t.
+ * Directory changes between calls can shift entries. Returns -1 on error. */
+static inline int sys_readdir_at(const char *path, sys_dirent_t *entries, int max, uint32_t offset) {
+    sys_readdir_request_t request = { entries, (uint32_t)max, offset };
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_LIST_AT), "b"(path), "c"(&request) : "memory");
     return ret;
 }
 
@@ -914,6 +968,12 @@ static inline int sys_get_heapinfo(sys_heapinfo_t *info) {
 static inline int sys_get_tasks(sys_taskinfo_t *tasks, int max) {
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_INFO_TASKS), "b"(tasks), "c"(max) : "memory");
+    return ret;
+}
+
+static inline int sys_get_task_stats(sys_taskstats_t *tasks, int max) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_INFO_TASK_STATS), "b"(tasks), "c"(max) : "memory");
     return ret;
 }
 

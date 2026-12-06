@@ -2,7 +2,6 @@
 
 #include <stdarg.h>
 #include <stddef.h>
-#include <stdint.h>
 
 extern const char *kernel_version;
 extern const char *shell_version;
