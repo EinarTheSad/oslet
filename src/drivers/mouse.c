@@ -7,9 +7,9 @@
 #define CURSOR_CLEAN_PAD 2
 #define CURSOR_SAVE_W (CURSOR_MAX_W + CURSOR_CLEAN_PAD)
 #define CURSOR_SAVE_H (CURSOR_MAX_H + CURSOR_CLEAN_PAD)
-#define CURSOR_DEFAULT_PATH "C:/ICONS/default.cur"
-#define CURSOR_MOVE_PATH "C:/ICONS/move.cur"
-#define CURSOR_BUSY_PATH "C:/ICONS/hrglass.cur"
+#define CURSOR_DEFAULT_PATH "C:/OSLET/ICONS/default.cur"
+#define CURSOR_MOVE_PATH "C:/OSLET/ICONS/move.cur"
+#define CURSOR_BUSY_PATH "C:/OSLET/ICONS/hrglass.cur"
 #define CURSOR_PATH_MAX 128
 
 static int mouse_x = 320;

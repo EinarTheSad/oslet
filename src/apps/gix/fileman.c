@@ -5,7 +5,7 @@
 #include "../../drivers/keyboard.h"
 #include "../../win/wm_config.h"
 
-OSLET_APP("File Manager", OSLET_KIND_GIX, "C:/ICONS/CABINET.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("File Manager", OSLET_KIND_GIX, "C:/OSLET/ICONS/CABINET.ICO", OSLET_APP_FLAG_NONE);
 
 #define MENU_FILE_NEW_FOLDER 101
 #define MENU_FILE_NEW_FILE   102
@@ -57,8 +57,8 @@ OSLET_APP("File Manager", OSLET_KIND_GIX, "C:/ICONS/CABINET.ICO", OSLET_APP_FLAG
 #define FILE_SCROLLBAR_W     18
 #define DRAG_THRESHOLD       8
 
-#define CURSOR_DEFAULT       "C:/ICONS/default.cur"
-#define CURSOR_MOVE          "C:/ICONS/move.cur"
+#define CURSOR_DEFAULT       "C:/OSLET/ICONS/default.cur"
+#define CURSOR_MOVE          "C:/OSLET/ICONS/move.cur"
 
 typedef struct {
     char name[64];
@@ -579,7 +579,7 @@ static void tree_rebuild_for_path(const char *path) {
         tree_build_path_fallback(path);
 
     if (state.form) {
-        ctrl_tree_set_icons(state.form, ID_TREEVIEW, "C:/ICONS/FLD.ICO", "C:/ICONS/FLO.ICO");
+        ctrl_tree_set_icons(state.form, ID_TREEVIEW, "C:/OSLET/ICONS/FLD.ICO", "C:/OSLET/ICONS/FLO.ICO");
     }
 }
 
@@ -841,9 +841,9 @@ static void refresh_display(void) {
             ctrl_set_visible(state.form, ctrl_id, 1);
             
             if (state.file_items[idx].is_directory && strcmp(state.file_items[idx].name, "..") == 0) {
-                ctrl_set_image(state.form, ctrl_id, "C:/ICONS/BACK.ICO");
+                ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/BACK.ICO");
             } else if (state.file_items[idx].is_directory) {
-                ctrl_set_image(state.form, ctrl_id, "C:/ICONS/DIRECTRY.ICO");
+                ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/DIRECTRY.ICO");
             } else {
                 const char *dot = strrchr(state.file_items[idx].name, '.');
                 if (dot) {
@@ -853,25 +853,25 @@ static void refresh_display(void) {
                         if (oslet_app_read_info(state.file_items[idx].full_path, &info) == 0 && info.icon_path[0]) {
                             ctrl_set_image(state.form, ctrl_id, info.icon_path);
                         } else {
-                            ctrl_set_image(state.form, ctrl_id, "C:/ICONS/EXE.ICO");
+                            ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/EXE.ICO");
                         }
                     } else if (strcasecmp(dot, ".txt") == 0 || (strcasecmp(dot, ".ini") == 0)) {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/TEXT.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/TEXT.ICO");
                     } else if (strcasecmp(dot, ".bmp") == 0 || strcasecmp(dot, ".ico") == 0 ||
                                strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0 ||
                                strcasecmp(dot, ".gif") == 0) {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/BITMAP.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/BITMAP.ICO");
                     } else if (strcasecmp(dot, ".wav") == 0) {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/SOUND.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/SOUND.ICO");
                     } else if (strcasecmp(dot, ".bmf") == 0) {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/FONT.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/FONT.ICO");
                     } else if (strcasecmp(dot, ".grp") == 0) {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/GROUP.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/GROUP.ICO");
                     } else {
-                        ctrl_set_image(state.form, ctrl_id, "C:/ICONS/FILE.ICO");
+                        ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/FILE.ICO");
                     }
                 } else {
-                    ctrl_set_image(state.form, ctrl_id, "C:/ICONS/FILE.ICO");
+                    ctrl_set_image(state.form, ctrl_id, "C:/OSLET/ICONS/FILE.ICO");
                 }
             }
         } else if (ctrl) {
@@ -1526,7 +1526,7 @@ void _start(void) {
     state.form = sys_win_create_form("File Manager", 80, 60, 458, 325);
     if (!state.form) sys_exit();
     
-    sys_win_set_icon(state.form, "C:/ICONS/CABINET.ICO");
+    sys_win_set_icon(state.form, "C:/OSLET/ICONS/CABINET.ICO");
     sys_win_set_resizable(state.form, 1);
     
     /* Menus */
@@ -1586,14 +1586,14 @@ void _start(void) {
     const int btn_size = 22;
     const int btn_spacing = 24;
     const struct { int id; const char *icon; } tb_defs[] = {
-        { ID_TB_CUT,        "C:/ICONS/CUT.ICO" },
-        { ID_TB_COPY,       "C:/ICONS/CPY.ICO" },
-        { ID_TB_PASTE,      "C:/ICONS/PST.ICO" },
-        { ID_TB_RENAME,     "C:/ICONS/REN.ICO" },
-        { ID_TB_DELETE,     "C:/ICONS/DEL.ICO" },
-        { ID_TB_NEW_FOLDER, "C:/ICONS/DRA.ICO" },
-        { ID_TB_NEW_FILE,   "C:/ICONS/FLA.ICO" },
-        { ID_TB_BACK,       "C:/ICONS/BCK.ICO" },
+        { ID_TB_CUT,        "C:/OSLET/ICONS/CUT.ICO" },
+        { ID_TB_COPY,       "C:/OSLET/ICONS/CPY.ICO" },
+        { ID_TB_PASTE,      "C:/OSLET/ICONS/PST.ICO" },
+        { ID_TB_RENAME,     "C:/OSLET/ICONS/REN.ICO" },
+        { ID_TB_DELETE,     "C:/OSLET/ICONS/DEL.ICO" },
+        { ID_TB_NEW_FOLDER, "C:/OSLET/ICONS/DRA.ICO" },
+        { ID_TB_NEW_FILE,   "C:/OSLET/ICONS/FLA.ICO" },
+        { ID_TB_BACK,       "C:/OSLET/ICONS/BCK.ICO" },
     };
     int tb_count = sizeof(tb_defs) / sizeof(tb_defs[0]);
     for (int i = 0; i < tb_count; i++) {
@@ -1616,7 +1616,7 @@ void _start(void) {
     treeview.id = ID_TREEVIEW; treeview.font_size = 12;
     treeview.treeview.row_height = TREE_ITEM_H;
     sys_win_add_control(state.form, &treeview);
-    ctrl_tree_set_icons(state.form, ID_TREEVIEW, "C:/ICONS/FLD.ICO", "C:/ICONS/FLO.ICO");
+    ctrl_tree_set_icons(state.form, ID_TREEVIEW, "C:/OSLET/ICONS/FLD.ICO", "C:/OSLET/ICONS/FLO.ICO");
 
     /* Background beneath the file icons */
     gui_control_t file_frame = {0};

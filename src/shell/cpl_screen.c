@@ -83,7 +83,7 @@ static int file_exists(const char *path);
 
 const progmod_t cpl_screen_module = {
     .name = "Screen",
-    .icon_path = "C:/ICONS/SCREEN.ICO",
+    .icon_path = "C:/OSLET/ICONS/SCREEN.ICO",
     .init = cpl_screen_init,
     .update = 0,
     .handle_event = cpl_screen_event,
@@ -346,7 +346,7 @@ static int cpl_screen_init(prog_instance_t *inst) {
         sys_free(state);
         return -1;
     }
-    sys_win_set_icon(state->form, "C:/ICONS/SCREEN.ICO");
+    sys_win_set_icon(state->form, "C:/OSLET/ICONS/SCREEN.ICO");
     sys_win_set_resizable(state->form, 0);
 
     static gui_control_t controls[] = {

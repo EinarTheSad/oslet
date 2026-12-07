@@ -93,7 +93,7 @@ static void cpl_theme_cleanup(prog_instance_t *inst);
 
 const progmod_t cpl_theme_module = {
     .name = "Theme",
-    .icon_path = "C:/ICONS/THEME.ICO",
+    .icon_path = "C:/OSLET/ICONS/THEME.ICO",
     .init = cpl_theme_init,
     .update = 0,
     .handle_event = cpl_theme_event,
@@ -229,7 +229,7 @@ static int cpl_theme_init(prog_instance_t *inst) {
         sys_free(state);
         return -1;
     }
-    sys_win_set_icon(state->form, "C:/ICONS/THEME.ICO");
+    sys_win_set_icon(state->form, "C:/OSLET/ICONS/THEME.ICO");
     sys_win_set_resizable(state->form, 0);
 
     static gui_control_t controls[] = {

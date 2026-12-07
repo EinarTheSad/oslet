@@ -64,7 +64,7 @@ static void startman_cleanup(prog_instance_t *inst);
 
 const progmod_t startman_module = {
     .name = "Start Manager",
-    .icon_path = "C:/ICONS/EXE.ICO",
+    .icon_path = "C:/OSLET/ICONS/EXE.ICO",
     .init = startman_init,
     .update = 0,
     .handle_event = startman_event,
@@ -292,7 +292,7 @@ static int load_grp(startman_state_t *state, const char *grp_path) {
             if (icon_part[0])
                 strcpy(app->icon_path, icon_part);
             else
-                strcpy(app->icon_path, "C:/ICONS/EXE.ICO");
+                strcpy(app->icon_path, "C:/OSLET/ICONS/EXE.ICO");
         } else {
             /* File path - extract filename for display name */
             strcpy(app->path, path_part);
@@ -334,7 +334,7 @@ static int load_grp(startman_state_t *state, const char *grp_path) {
                 if (icon_part[0])
                     strcpy(app->icon_path, icon_part);
                 else
-                    strcpy(app->icon_path, "C:/ICONS/GROUP.ICO");
+                    strcpy(app->icon_path, "C:/OSLET/ICONS/GROUP.ICO");
             } else {
                 app->type = ENTRY_ELF;
                 if (icon_part[0])
@@ -342,7 +342,7 @@ static int load_grp(startman_state_t *state, const char *grp_path) {
                 else if (have_app_info && app_info.icon_path[0])
                     strcpy(app->icon_path, app_info.icon_path);
                 else
-                    strcpy(app->icon_path, "C:/ICONS/EXE.ICO");
+                    strcpy(app->icon_path, "C:/OSLET/ICONS/EXE.ICO");
             }
         }
 
@@ -568,7 +568,7 @@ static int startman_init(prog_instance_t *inst) {
         sys_win_set_icon(state->form, g_pending_grp_icon);
         g_pending_grp_icon[0] = '\0';
     } else {
-        sys_win_set_icon(state->form, "C:/ICONS/GROUP.ICO");
+        sys_win_set_icon(state->form, "C:/OSLET/ICONS/GROUP.ICO");
     }
 
     /* Add back button only for subgroup windows */
@@ -584,7 +584,7 @@ static int startman_init(prog_instance_t *inst) {
         back.id = CTRL_BACK_BUTTON;
         strcpy(back.text, "..");
         sys_win_add_control(state->form, &back);
-        ctrl_set_image(state->form, back.id, "C:/ICONS/BACK.ICO");
+        ctrl_set_image(state->form, back.id, "C:/OSLET/ICONS/BACK.ICO");
     }
 
     /* Add icons for each app */

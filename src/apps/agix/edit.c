@@ -5,7 +5,7 @@
 #include "../../drivers/keyboard.h"
 #include <stdint.h>
 
-OSLET_APP("Edit", OSLET_KIND_AGIX, "C:/ICONS/TEXT.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Edit", OSLET_KIND_AGIX, "C:/OSLET/ICONS/TEXT.ICO", OSLET_APP_FLAG_NONE);
 
 #define MAX_LINES 200
 #define MAX_LINE_LEN 79

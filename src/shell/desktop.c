@@ -12,10 +12,10 @@
 #include "progman.h"
 #include "cpl_screen.h"
 
-OSLET_APP("Desktop", OSLET_KIND_DESKTOP, "C:/ICONS/OSLET.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Desktop", OSLET_KIND_DESKTOP, "C:/OSLET/ICONS/OSLET.ICO", OSLET_APP_FLAG_NONE);
 #define TASKBAR_Y (WM_SCREEN_HEIGHT - WM_TASKBAR_HEIGHT)
 #define SETTINGS_PATH "C:/OSLET/SYSTEM.INI"
-#define DEFAULT_PALETTE_PATH "C:/OSLET/palette.pal"
+#define DEFAULT_PALETTE_PATH "C:/OSLET/oslet.pal"
 #define MAX_TASKBAR_BUTTONS 16
 #define KEY_ALT_TAB 0xC0
 #define KEY_ALT_RELEASE 0xC1
@@ -259,7 +259,7 @@ static void start_init(void) {
     
     /* Copy icon path */
     i = 0;
-    const char *icon = "C:/ICONS/LET.ICO";
+    const char *icon = "C:/OSLET/ICONS/LET.ICO";
     while (i < sizeof(taskbar_buttons[0].icon_path)-1 && icon[i]) {
         taskbar_buttons[0].icon_path[i] = icon[i];
         i++;
@@ -328,7 +328,7 @@ static void taskbar_draw(void) {
     int sh = 21;
     int ix = sx + (sw - 16) / 2 + 1;
     int iy = sy + (sh - 16) / 2 + 1;
-    sys_gfx_load_bmp("C:/icons/snd.ico", ix, iy);
+    sys_gfx_load_bmp("C:/OSLET/ICONS/snd.ico", ix, iy);
 } 
 
 static int taskbar_click(int mx, int my, unsigned char mb, int *state_changed) {
@@ -727,14 +727,14 @@ void _start(void) {
     sys_gfx_fillrect(0, 0, WM_SCREEN_WIDTH, WM_SCREEN_HEIGHT, settings.color);
     draw_wallpaper();
 
-    usr_bmf_import(&font_b, "C:/FONTS/LSANS_B.BMF");
-    usr_bmf_import(&font_n, "C:/FONTS/LSANS.BMF");
+    usr_bmf_import(&font_b, "C:/OSLET/FONTS/LSANS_B.BMF");
+    usr_bmf_import(&font_n, "C:/OSLET/FONTS/LSANS.BMF");
 
     progman_init();
     prog_register_all();
 
     start_init();
-    taskbar_add_button("C:/ICONS/OFF.ICO", "Shutdown");
+    taskbar_add_button("C:/OSLET/ICONS/OFF.ICO", "Shutdown");
     sys_gfx_swap();
 
     if (sys_sound_detected()) {
@@ -748,7 +748,7 @@ void _start(void) {
             if (hw_vol == 0) hw_vol = 1;
         }
         sys_sound_set_volume(hw_vol, hw_vol);
-        sys_sound_play_wav("C:/SOUNDS/boot.wav");
+        sys_sound_play_wav("C:/OSLET/SOUNDS/boot.wav");
     }
 
     taskbar_draw();

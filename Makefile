@@ -238,23 +238,36 @@ install: $(CURDIR)/$(BUILD)/$(TARGET)
 	$(SUDO) mount -o loop,offset=1048576 $(DISK) mnt; \
 	$(SUDO) cp $(CURDIR)/$(BUILD)/$(TARGET) mnt/boot/$(TARGET); \
 	$(SUDO) cp grub.cfg mnt/boot/grub/grub.cfg; \
-	$(SUDO) mkdir -p mnt/FONTS; \
-	$(SUDO) cp $(SRC)/assets/bmf/*.[bB][mM][fF] mnt/FONTS/ 2>/dev/null || true; \
+	$(SUDO) mkdir -p mnt/OSLET/FONTS mnt/OSLET/ICONS/PAINT mnt/OSLET/SOUNDS mnt/OSLET/GIF; \
+	for f in $(SRC)/assets/bmf/*.[bB][mM][fF]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/FONTS/; \
+	done; \
 	$(SUDO) mkdir -p mnt/IMAGES; \
 	for f in images/*.[bB][mM][pP] images/*.[jJ][pP][gG] images/*.[jJ][pP][eE][gG]; do \
 		[ -f "$$f" ] || continue; \
 		$(SUDO) cp "$$f" mnt/IMAGES/; \
 	done; \
-	$(SUDO) mkdir -p mnt/ICONS; \
-	$(SUDO) cp $(SRC)/assets/ico/*.[iI][cC][oO] mnt/ICONS/ 2>/dev/null || true; \
-	$(SUDO) cp $(SRC)/assets/cur/*.[cC][uU][rR] mnt/ICONS/ 2>/dev/null || true; \
-	$(SUDO) mkdir -p mnt/ICONS/PAINT; \
-	$(SUDO) cp $(SRC)/assets/ico/paint/*.[iI][cC][oO] mnt/ICONS/PAINT/ 2>/dev/null || true; \
-	$(SUDO) mkdir -p mnt/SOUNDS; \
-	$(SUDO) cp $(SRC)/assets/wav/*.[wW][aA][vV] mnt/SOUNDS/ 2>/dev/null || true; \
-	$(SUDO) mkdir -p mnt/OSLET/GIF; \
-	$(SUDO) cp $(SRC)/assets/gif/*.[gG][iI][fF] mnt/OSLET/GIF/ 2>/dev/null || true; \
-	$(SUDO) cp $(SRC)/assets/bmp/*.[bB][mM][pP] mnt/OSLET/ 2>/dev/null || true; \
+	for f in $(SRC)/assets/ico/*.[iI][cC][oO] $(SRC)/assets/cur/*.[cC][uU][rR]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/ICONS/; \
+	done; \
+	for f in $(SRC)/assets/ico/paint/*.[iI][cC][oO]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/ICONS/PAINT/; \
+	done; \
+	for f in $(SRC)/assets/wav/*.[wW][aA][vV]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/SOUNDS/; \
+	done; \
+	for f in $(SRC)/assets/gif/*.[gG][iI][fF]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/GIF/; \
+	done; \
+	for f in $(SRC)/assets/bmp/*.[bB][mM][pP]; do \
+		[ -f "$$f" ] || continue; \
+		$(SUDO) cp "$$f" mnt/OSLET/; \
+	done; \
 	for f in $(SRC)/assets/pal/*.[pP][aA][lL]; do \
 		[ -f "$$f" ] || continue; \
 		$(SUDO) cp --update=none "$$f" mnt/OSLET/; \
@@ -281,12 +294,20 @@ binstall:
 			$(SUDO) cp $(BUILD_BIN)/$$f mnt/; \
 		fi; \
 	done; \
-	$(SUDO) mkdir -p mnt/OSLET/START; \
-	for f in $(AGIX_TARGETS) $(GIX_TARGETS); do \
+	$(SUDO) mkdir -p mnt/OSLET/START mnt/PROGRAMS; \
+	for f in $(AGIX_TARGETS); do \
+		if [ -f $(BUILD_BIN)/$$f ]; then \
+			$(SUDO) cp $(BUILD_BIN)/$$f mnt/OSLET/; \
+		fi; \
+	done; \
+	for f in $(filter-out 2048.elf,$(GIX_TARGETS)); do \
 		if [ -f $(BUILD_BIN)/$$f ]; then \
 			$(SUDO) cp $(BUILD_BIN)/$$f mnt/OSLET/START/; \
 		fi; \
 	done; \
+	if [ -f $(BUILD_BIN)/2048.elf ]; then \
+		$(SUDO) cp $(BUILD_BIN)/2048.elf mnt/PROGRAMS/; \
+	fi; \
 	for f in $(SRC)/ini/*.[iI][nN][iI]; do \
 		[ -f "$$f" ] || continue; \
 		name=$$(basename "$$f"); \

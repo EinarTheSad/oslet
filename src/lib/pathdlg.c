@@ -594,7 +594,7 @@ int gui_show_path_dialog_filtered(const char *title, const char *initial_path,
     tree.fg = -1; tree.bg = -1; tree.id = PATH_DLG_ID_TREE; tree.font_size = 12;
     tree.treeview.row_height = 18;
     sys_win_add_control(dlg, &tree);
-    ctrl_tree_set_icons(dlg, PATH_DLG_ID_TREE, "C:/ICONS/FLD.ICO", "C:/ICONS/FLO.ICO");
+    ctrl_tree_set_icons(dlg, PATH_DLG_ID_TREE, "C:/OSLET/ICONS/FLD.ICO", "C:/OSLET/ICONS/FLO.ICO");
 
     gui_control_t list = {0};
     list.type = CTRL_LISTBOX;

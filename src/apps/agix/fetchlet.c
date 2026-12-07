@@ -2,7 +2,7 @@
 #include "../../lib/stdio.h"
 #include "../../lib/app.h"
 
-OSLET_APP("Fetchlet", OSLET_KIND_AGIX, "C:/ICONS/AGIX.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Fetchlet", OSLET_KIND_AGIX, "C:/OSLET/ICONS/AGIX.ICO", OSLET_APP_FLAG_NONE);
 
 const char *logo[] = {
     "▀▀▀▀▀▀▀█▀",

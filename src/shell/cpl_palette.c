@@ -428,7 +428,7 @@ static int cpl_palette_init(prog_instance_t *inst) {
         inst->user_data = 0;
         return -1;
     }
-    sys_win_set_icon(state->form, "C:/ICONS/PALETTE.ICO");
+    sys_win_set_icon(state->form, "C:/OSLET/ICONS/PALETTE.ICO");
     sys_win_set_resizable(state->form, 0);
     sys_win_menubar_enable(state->form);
     int file_menu = sys_win_menubar_add_menu(state->form, "File");
@@ -450,9 +450,9 @@ static int cpl_palette_init(prog_instance_t *inst) {
     static gui_control_t controls[] = {
         { .type = CTRL_FRAME,      .x = 202, .y = 5,   .w = 146, .h = 142, .fg = -1, .bg = -1, .id = CTRL_FRAME_PREVIEW, .text = "Colour preview" },
         { .type = CTRL_LABEL,      .x = 208, .y = 26,  .w = 16,  .h = 16, .fg = -1, .bg = -1, .id = CTRL_SWATCH_SELECT, .border = 1, .border_color = 0, .text = "" },
-        { .type = CTRL_PICTUREBOX, .x = 214, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_ONE,      .text = "C:/ICONS/VIEWER.ICO" },
-        { .type = CTRL_PICTUREBOX, .x = 263, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_TWO,      .text = "C:/ICONS/OSLET.ICO" },
-        { .type = CTRL_PICTUREBOX, .x = 308, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_THREE,    .text = "C:/ICONS/CABINET.ICO" },
+        { .type = CTRL_PICTUREBOX, .x = 214, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_ONE,      .text = "C:/OSLET/ICONS/VIEWER.ICO" },
+        { .type = CTRL_PICTUREBOX, .x = 263, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_TWO,      .text = "C:/OSLET/ICONS/OSLET.ICO" },
+        { .type = CTRL_PICTUREBOX, .x = 308, .y = 68,  .w = 32,  .h = 32, .fg = 0, .bg = -1, .id = CTRL_ICON_THREE,    .text = "C:/OSLET/ICONS/CABINET.ICO" },
         { .type = CTRL_LABEL,      .x = 253, .y = 112, .w = 44,  .h = 24, .fg = -1, .bg = 0,  .id = CTRL_PREVIEW_COLOR, .border = 1, .border_color = 0, .text = "" },
 
         { .type = CTRL_LABEL,      .x = 6,   .y = 28,                    .fg = -1, .bg = -1, .id = CTRL_LBL_RED,   .text = "Red" },
@@ -624,7 +624,7 @@ static void cpl_palette_cleanup(prog_instance_t *inst) {
 
 const progmod_t cpl_palette_module = {
     .name = "Palette",
-    .icon_path = "C:/ICONS/PALETTE.ICO",
+    .icon_path = "C:/OSLET/ICONS/PALETTE.ICO",
     .init = cpl_palette_init,
     .update = cpl_palette_update,
     .handle_event = cpl_palette_event,

@@ -133,7 +133,7 @@ void ctrl_draw_treeview(gui_control_t *control, int abs_x, int abs_y) {
     control->treeview.content_width = content_needed;
 
     if (!control->treeview.icon_closed && !control->treeview.icon_closed_failed) {
-        const char *path = control->treeview.icon_closed_path[0] ? control->treeview.icon_closed_path : "C:/ICONS/FLD.ICO";
+        const char *path = control->treeview.icon_closed_path[0] ? control->treeview.icon_closed_path : "C:/OSLET/ICONS/FLD.ICO";
         control->treeview.icon_closed = bitmap_load_from_file(path);
         if (!treeview_valid_icon(control->treeview.icon_closed)) {
             if (control->treeview.icon_closed) {
@@ -144,7 +144,7 @@ void ctrl_draw_treeview(gui_control_t *control, int abs_x, int abs_y) {
         }
     }
     if (!control->treeview.icon_open && !control->treeview.icon_open_failed) {
-        const char *path = control->treeview.icon_open_path[0] ? control->treeview.icon_open_path : "C:/ICONS/FLO.ICO";
+        const char *path = control->treeview.icon_open_path[0] ? control->treeview.icon_open_path : "C:/OSLET/ICONS/FLO.ICO";
         control->treeview.icon_open = bitmap_load_from_file(path);
         if (!treeview_valid_icon(control->treeview.icon_open)) {
             if (control->treeview.icon_open) {

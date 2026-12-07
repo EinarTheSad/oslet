@@ -62,7 +62,7 @@ static int shutdown_init(prog_instance_t *inst) {
 
 const progmod_t shutdown_module = {
     .name = "Shutdown",
-    .icon_path = "C:/ICONS/SHUTDOWN.ICO",
+    .icon_path = "C:/OSLET/ICONS/SHUTDOWN.ICO",
     .init = shutdown_init,
     .update = 0,
     .handle_event = 0,

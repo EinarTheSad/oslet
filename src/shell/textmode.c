@@ -36,7 +36,7 @@ static int textmode_init(prog_instance_t *inst) {
 
 const progmod_t textmode_module = {
     .name = "Text Mode",
-    .icon_path = "C:/ICONS/AGIX.ICO",
+    .icon_path = "C:/OSLET/ICONS/AGIX.ICO",
     .init = textmode_init,
     .update = 0,
     .handle_event = 0,

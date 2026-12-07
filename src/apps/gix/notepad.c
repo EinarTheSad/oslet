@@ -5,7 +5,7 @@
 #include "../../lib/app.h"
 #include "../../lib/gix_app.h"
 
-OSLET_APP("Notepad", OSLET_KIND_GIX, "C:/ICONS/TEXT.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Notepad", OSLET_KIND_GIX, "C:/OSLET/ICONS/TEXT.ICO", OSLET_APP_FLAG_NONE);
 
 #define ID_TEXT         1
 #define ID_FIND_TEXT    3
@@ -590,7 +590,7 @@ void _start(void) {
     static notepad_state_t state;
     static gix_app_desc_t app = {
         .title = "Notepad",
-        .icon_path = "C:/ICONS/TEXT.ICO",
+        .icon_path = "C:/OSLET/ICONS/TEXT.ICO",
         .x = NOTEPAD_X,
         .y = NOTEPAD_Y,
         .w = NOTEPAD_W,

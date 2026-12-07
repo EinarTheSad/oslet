@@ -4,15 +4,43 @@
 window_manager_t global_wm;
 int wm_initialized = 0;
 
+static int gui_form_mapped(const gui_form_t *form) {
+    return form && sys_range_mapped((uint32_t)(uintptr_t)form, sizeof(*form));
+}
+
+static int gui_form_registered(const gui_form_t *form) {
+    if (!wm_initialized) return 0;
+    for (int i = 0; i < global_wm.count; i++) {
+        if (global_wm.windows[i] == form) return 1;
+    }
+    return 0;
+}
+
+static int gui_controls_mapped(const gui_form_t *form) {
+    if (!form->controls) return form->ctrl_count == 0;
+    return form->ctrl_count <= WM_MAX_CONTROLS_PER_FORM &&
+           sys_range_mapped((uint32_t)(uintptr_t)form->controls,
+                            (size_t)form->ctrl_count * sizeof(*form->controls));
+}
+
+static void gui_bitmap_free(bitmap_t *bitmap) {
+    if (!bitmap) return;
+    if (!sys_range_mapped((uint32_t)(uintptr_t)bitmap, sizeof(*bitmap))) {
+        printf("Window: invalid bitmap %p\n", bitmap);
+        return;
+    }
+    bitmap_free(bitmap);
+}
+
 static void gui_picturebox_free_data(gui_control_t *ctrl) {
     if (!ctrl || (ctrl->type & 0x7F) != CTRL_PICTUREBOX) return;
 
     if (ctrl->picturebox.cached_bitmap_orig) {
-        bitmap_free(ctrl->picturebox.cached_bitmap_orig);
+        gui_bitmap_free(ctrl->picturebox.cached_bitmap_orig);
         ctrl->picturebox.cached_bitmap_orig = NULL;
     }
     if (ctrl->picturebox.cached_bitmap_scaled) {
-        bitmap_free(ctrl->picturebox.cached_bitmap_scaled);
+        gui_bitmap_free(ctrl->picturebox.cached_bitmap_scaled);
         ctrl->picturebox.cached_bitmap_scaled = NULL;
     }
     if (ctrl->picturebox.buffer) {
@@ -26,17 +54,29 @@ static void gui_picturebox_free_data(gui_control_t *ctrl) {
 
 /* Releases everything a form's controls own. A live form also repaints
    the area under any open dropdown list. */
-static void gui_free_controls(gui_form_t *form, int restore_dropdowns) {
-    if (!form->controls) return;
+static int gui_free_controls(gui_form_t *form, int restore_dropdowns) {
+    if (!form->controls) return 0;
+    gui_control_t *controls = form->controls;
+    int count = form->ctrl_count;
+    if (!gui_controls_mapped(form)) {
+        printf("Window: invalid controls for form %p\n", form);
+        return -1;
+    }
+    form->controls = NULL;
 
-    for (int i = 0; i < form->ctrl_count; i++) {
-        gui_control_t *ctrl = &form->controls[i];
+    for (int i = 0; i < count; i++) {
+        gui_control_t *entry = &controls[i];
+        if (!sys_range_mapped((uint32_t)(uintptr_t)entry, sizeof(*entry))) {
+            printf("Window: controls for form %p became unmapped\n", form);
+            return -1;
+        }
+        gui_control_t copy = *entry;
+        gui_control_t *ctrl = &copy;
 
         switch (ctrl->type & 0x7F) {
             case CTRL_BUTTON:
                 if (ctrl->button.cached_bitmap_orig) {
-                    bitmap_free(ctrl->button.cached_bitmap_orig);
-                    ctrl->button.cached_bitmap_orig = NULL;
+                    gui_bitmap_free(ctrl->button.cached_bitmap_orig);
                 }
                 break;
 
@@ -46,8 +86,7 @@ static void gui_free_controls(gui_form_t *form, int restore_dropdowns) {
 
             case CTRL_ICON:
                 if (ctrl->icon.cached_bitmap_orig) {
-                    bitmap_free(ctrl->icon.cached_bitmap_orig);
-                    ctrl->icon.cached_bitmap_orig = NULL;
+                    gui_bitmap_free(ctrl->icon.cached_bitmap_orig);
                 }
                 if (ctrl->icon.saved_bg) {
                     kfree(ctrl->icon.saved_bg);
@@ -79,11 +118,11 @@ static void gui_free_controls(gui_form_t *form, int restore_dropdowns) {
                     ctrl->treeview.items = NULL;
                 }
                 if (ctrl->treeview.icon_closed) {
-                    bitmap_free(ctrl->treeview.icon_closed);
+                    gui_bitmap_free(ctrl->treeview.icon_closed);
                     ctrl->treeview.icon_closed = NULL;
                 }
                 if (ctrl->treeview.icon_open) {
-                    bitmap_free(ctrl->treeview.icon_open);
+                    gui_bitmap_free(ctrl->treeview.icon_open);
                     ctrl->treeview.icon_open = NULL;
                 }
                 break;
@@ -99,14 +138,24 @@ static void gui_free_controls(gui_form_t *form, int restore_dropdowns) {
                 break;
         }
     }
-    kfree(form->controls);
-    form->controls = NULL;
+    kfree(controls);
+    if (!gui_form_mapped(form)) {
+        printf("Window: form %p became unmapped while freeing controls\n", form);
+        return -1;
+    }
+    return 0;
 }
 
 static void gui_msgbox_free(msgbox_t *box) {
     if (!box) return;
-    if (box->icon_scaled) bitmap_free(box->icon_scaled);
-    if (box->icon_bitmap) bitmap_free(box->icon_bitmap);
+    if (!sys_range_mapped((uint32_t)(uintptr_t)box, sizeof(*box))) {
+        printf("Window: invalid message box %p\n", box);
+        return;
+    }
+    bitmap_t *scaled = box->icon_scaled;
+    bitmap_t *bitmap = box->icon_bitmap;
+    gui_bitmap_free(scaled);
+    gui_bitmap_free(bitmap);
     kfree(box);
 }
 
@@ -581,8 +630,8 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                         dest->treeview.action_index = -1;
                         dest->treeview.icon_closed = NULL;
                         dest->treeview.icon_open = NULL;
-                        strcpy_s(dest->treeview.icon_closed_path, "C:/ICONS/FLD.ICO", sizeof(dest->treeview.icon_closed_path));
-                        strcpy_s(dest->treeview.icon_open_path, "C:/ICONS/FLO.ICO", sizeof(dest->treeview.icon_open_path));
+                        strcpy_s(dest->treeview.icon_closed_path, "C:/OSLET/ICONS/FLD.ICO", sizeof(dest->treeview.icon_closed_path));
+                        strcpy_s(dest->treeview.icon_open_path, "C:/OSLET/ICONS/FLO.ICO", sizeof(dest->treeview.icon_open_path));
                         dest->treeview.icon_closed_failed = 0;
                         dest->treeview.icon_open_failed = 0;
                         break;
@@ -636,8 +685,23 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
         }
 
         case 0x0A: { /* SYS_WIN_DESTROY_FORM */
-            gui_form_t *form = (gui_form_t*)ebx;
-            if (!form) return 0;
+            gui_form_t *form = (gui_form_t*)(uintptr_t)ebx;
+            if (!gui_form_registered(form)) {
+                printf("Window: cannot destroy unregistered form %p\n", form);
+                return (uint32_t)-1;
+            }
+            if (!gui_form_mapped(form)) {
+                printf("Window: cannot destroy unmapped form %p\n", form);
+                wm_unregister_window(&global_wm, form);
+                gui_request_full_redraw();
+                return (uint32_t)-1;
+            }
+            if (!gui_controls_mapped(form)) {
+                printf("Window: invalid controls for form %p\n", form);
+                wm_unregister_window(&global_wm, form);
+                gui_request_full_redraw();
+                return (uint32_t)-1;
+            }
 
             int release_icon_slot = 0;
             int icon_x = 0, icon_y = 0;
@@ -658,15 +722,33 @@ uint32_t handle_window(uint32_t al, uint32_t ebx,
                 wm_release_icon_slot(&global_wm, icon_x, icon_y);
             }
 
-            gui_free_controls(form, 1);
+            if (gui_free_controls(form, 1) != 0) {
+                gui_request_full_redraw();
+                return (uint32_t)-1;
+            }
 
             if (form->window_menu_initialized) {
                 menu_destroy(&form->window_menu);
+                if (!gui_form_mapped(form)) {
+                    printf("Window: form %p became unmapped while freeing its menu\n", form);
+                    gui_request_full_redraw();
+                    return (uint32_t)-1;
+                }
             }
 
             win_destroy(&form->win);
 
+            if (!gui_form_mapped(form)) {
+                printf("Window: form %p became unmapped while destroying its window\n", form);
+                gui_request_full_redraw();
+                return (uint32_t)-1;
+            }
             gui_msgbox_free(form->msgbox);
+            if (!gui_form_mapped(form)) {
+                printf("Window: form %p became unmapped while freeing its message box\n", form);
+                gui_request_full_redraw();
+                return (uint32_t)-1;
+            }
             kfree(form);
 
             gui_request_full_redraw();
@@ -1656,7 +1738,20 @@ void wm_cleanup_task(uint32_t tid) {
     int cleaned = 0;
     for (int i = global_wm.count - 1; i >= 0; i--) {
         gui_form_t *form = global_wm.windows[i];
-        if (!form || form->owner_tid != tid) continue;
+        if (!form) continue;
+        if (!gui_form_mapped(form)) {
+            printf("Window: removing unmapped form %p during task cleanup\n", form);
+            wm_unregister_window(&global_wm, form);
+            cleaned = 1;
+            continue;
+        }
+        if (form->owner_tid != tid) continue;
+        if (!gui_controls_mapped(form)) {
+            printf("Window: invalid controls for form %p during task cleanup\n", form);
+            wm_unregister_window(&global_wm, form);
+            cleaned = 1;
+            continue;
+        }
 
         int release_icon_slot = 0;
         int icon_x = 0, icon_y = 0;
@@ -1677,20 +1772,37 @@ void wm_cleanup_task(uint32_t tid) {
             wm_release_icon_slot(&global_wm, icon_x, icon_y);
         }
 
-        gui_free_controls(form, 0);
+        if (gui_free_controls(form, 0) != 0) {
+            cleaned = 1;
+            continue;
+        }
 
         /* Destroy window menu */
         if (form->window_menu_initialized) {
             menu_destroy(&form->window_menu);
+            if (!gui_form_mapped(form)) {
+                printf("Window: form %p became unmapped while freeing its menu\n", form);
+                cleaned = 1;
+                continue;
+            }
         }
 
         gui_msgbox_free(form->msgbox);
+        if (!gui_form_mapped(form)) {
+            printf("Window: form %p became unmapped while freeing its message box\n", form);
+            cleaned = 1;
+            continue;
+        }
 
         /* Destroy window (restores background) */
         win_destroy(&form->win);
 
         /* Free form */
-        kfree(form);
+        if (gui_form_mapped(form)) {
+            kfree(form);
+        } else {
+            printf("Window: form %p became unmapped while destroying its window\n", form);
+        }
         cleaned = 1;
     }
     /* If we removed any windows, request a full desktop redraw so wallpaper and

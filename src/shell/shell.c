@@ -3,7 +3,7 @@
 #include "../lib/string.h"
 #include "../lib/app.h"
 
-OSLET_APP("Shell", OSLET_KIND_AGIX, "C:/ICONS/AGIX.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Shell", OSLET_KIND_AGIX, "C:/OSLET/ICONS/AGIX.ICO", OSLET_APP_FLAG_NONE);
 
 #define COLOR_PROMPT_BG    COLOR_BLACK
 #define COLOR_PROMPT_FG    COLOR_LIGHT_GREEN
@@ -194,8 +194,8 @@ static int find_program(const char *cmd, char *out, size_t size) {
     }
     if (!*base) return -1;
     int has_ext = strchr(base, '.') != NULL;
-    const char *prefixes[] = { "", "C:/OSLET/START/" };
-    for (int i = 0; i < (has_path ? 1 : 2); i++) {
+    const char *prefixes[] = { "", "C:/OSLET/", "C:/OSLET/START/", "C:/PROGRAMS/" };
+    for (int i = 0; i < (has_path ? 1 : (int)(sizeof(prefixes) / sizeof(prefixes[0]))); i++) {
         for (int extension = 0; extension <= !has_ext; extension++) {
             int len = snprintf(out, size, "%s%s%s", prefixes[i], cmd,
                                extension ? ".elf" : "");

@@ -10,7 +10,7 @@
 #include "../../win/menu.h"
 #include "../../lib/cgif/cgif.h"
 
-OSLET_APP("PaintLET", OSLET_KIND_GIX, "C:/ICONS/PAINT.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("PaintLET", OSLET_KIND_GIX, "C:/OSLET/ICONS/PAINT.ICO", OSLET_APP_FLAG_NONE);
 
 #define CANVAS 8
 #define PRIMARY 10
@@ -25,7 +25,7 @@ OSLET_APP("PaintLET", OSLET_KIND_GIX, "C:/ICONS/PAINT.ICO", OSLET_APP_FLAG_NONE)
 #define HANDLE_SIZE 5
 #define MAX_ZOOM 8
 #define SHAPES 3
-#define FONT_PATH "C:/FONTS/LSANS.BMF"
+#define FONT_PATH "C:/OSLET/FONTS/LSANS.BMF"
 
 static const int brush_sizes[] = { 1, 3, 5, 9 };
 static const int line_widths[] = { 1, 2, 3, 5 };
@@ -1542,7 +1542,7 @@ static void draw_text(paint_t *s, int x, int y, int colour) {
 
 static void choose_font(paint_t *s) {
     char path[256];
-    if (!gui_show_path_dialog_filtered("Font", "C:/FONTS/", "*.BMF", path, sizeof(path)))
+    if (!gui_show_path_dialog_filtered("Font", "C:/OSLET/FONTS/", "*.BMF", path, sizeof(path)))
         return;
     usr_bmf_font_t font = {0};
     if (usr_bmf_import(&font, path) != 0 || !font.size_count) {
@@ -1755,7 +1755,7 @@ static const struct { int id; const char *icon; } tool_icons[] = {
 static void load_tool_icons(void *form) {
     for (unsigned i = 0; i < sizeof(tool_icons) / sizeof(tool_icons[0]); i++) {
         char path[48];
-        snprintf(path, sizeof(path), "C:/ICONS/PAINT/%s.ico", tool_icons[i].icon);
+        snprintf(path, sizeof(path), "C:/OSLET/ICONS/PAINT/%s.ico", tool_icons[i].icon);
         ctrl_set_image(form, tool_icons[i].id, path);
         gui_control_t *button = sys_win_get_control(form, tool_icons[i].id);
         if (button && button->button.cached_bitmap_orig)
@@ -2192,7 +2192,7 @@ __attribute__((section(".entry"), used))
 void _start(void) {
     static paint_t state;
     static const gix_app_desc_t app = {
-        .title = "PaintLET", .icon_path = "C:/ICONS/PAINT.ICO",
+        .title = "PaintLET", .icon_path = "C:/OSLET/ICONS/PAINT.ICO",
         .x = 76, .y = 50, .w = 484, .h = 368, .resizable = 1,
         .controls = controls, .control_count = sizeof(controls) / sizeof(controls[0]),
         .menus = menus, .menu_count = sizeof(menus) / sizeof(menus[0]),

@@ -85,11 +85,16 @@ static int find_value(const char *buf, int len, const char *key, char *out, int 
         int pos = i + key_len;
         int out_pos = 0;
         while (pos < len && out_pos < out_len - 1) {
-            char c = buf[pos++];
+            char c = buf[pos];
             if (c == '\0' || c == '\r' || c == '\n') break;
             out[out_pos++] = c;
+            pos++;
         }
-        if (pos < len && buf[pos] != '\0' && buf[pos] != '\r' && buf[pos] != '\n') {
+        if (pos == len) {
+            out[0] = '\0';
+            return 0;
+        }
+        if (buf[pos] != '\0' && buf[pos] != '\r' && buf[pos] != '\n') {
             out[0] = '\0';
             return -1;
         }
@@ -149,7 +154,7 @@ int oslet_app_read_info(const char *path, oslet_app_info_t *info) {
     if (filename_is(path, "DESKTOP.ELF")) {
         info->kind = OSLET_APP_DESKTOP_BOOTSTRAP;
         copy_metadata(info->name, sizeof(info->name), "Desktop");
-        copy_metadata(info->icon_path, sizeof(info->icon_path), "C:/ICONS/OSLET.ICO");
+        copy_metadata(info->icon_path, sizeof(info->icon_path), "C:/OSLET/ICONS/OSLET.ICO");
     }
 
     fd = sys_open(path, "r");
@@ -167,7 +172,7 @@ int oslet_app_read_info(const char *path, oslet_app_info_t *info) {
             saw_metadata = 1;
         }
 
-        if (find_value(buf, total, "OSLET:KIND=", tmp, sizeof(tmp))) {
+        if (find_value(buf, total, "OSLET:KIND=", tmp, sizeof(tmp)) > 0) {
             apply_kind(info, tmp);
             saw_metadata = 1;
         }
@@ -177,12 +182,12 @@ int oslet_app_read_info(const char *path, oslet_app_info_t *info) {
             saw_metadata = 1;
         }
 
-        if (find_value(buf, total, "OSLET:FLAGS=", tmp, sizeof(tmp))) {
+        if (find_value(buf, total, "OSLET:FLAGS=", tmp, sizeof(tmp)) > 0) {
             info->flags = parse_flags(tmp);
             saw_metadata = 1;
         }
 
-        if (info->kind == OSLET_APP_UNKNOWN && find_value(buf, total, "MODE=", tmp, sizeof(tmp))) {
+        if (info->kind == OSLET_APP_UNKNOWN && find_value(buf, total, "MODE=", tmp, sizeof(tmp)) > 0) {
             if (starts_with_icase(tmp, "GIX")) {
                 info->kind = OSLET_APP_GIX;
             } else if (starts_with_icase(tmp, "AGIX")) {
@@ -211,13 +216,13 @@ int oslet_app_read_info(const char *path, oslet_app_info_t *info) {
 const char *oslet_app_default_icon(oslet_app_kind_t kind) {
     switch (kind) {
         case OSLET_APP_DESKTOP_BOOTSTRAP:
-            return "C:/ICONS/OSLET.ICO";
+            return "C:/OSLET/ICONS/OSLET.ICO";
         case OSLET_APP_AGIX:
-            return "C:/ICONS/TERMINAL.ICO";
+            return "C:/OSLET/ICONS/TERMINAL.ICO";
         case OSLET_APP_GIX:
-            return "C:/ICONS/EXE.ICO";
+            return "C:/OSLET/ICONS/EXE.ICO";
         default:
-            return "C:/ICONS/EXE.ICO";
+            return "C:/OSLET/ICONS/EXE.ICO";
     }
 }
 
@@ -259,7 +264,7 @@ int oslet_launch_program(const char *path,
                  path,
                  (args && args[0]) ? " " : "",
                  (args && args[0]) ? args : "");
-        tid = sys_spawn_async_args("C:/OSLET/GIX/TERMINAL.ELF", term_args);
+        tid = sys_spawn_async_args("C:/OSLET/START/TERMINAL.ELF", term_args);
     } else {
         tid = sys_spawn_async_args(path, args ? args : "");
     }

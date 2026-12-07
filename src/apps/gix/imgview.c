@@ -8,7 +8,7 @@
 #include "../../drivers/keyboard.h"
 #include "../../win/wm_config.h"
 
-OSLET_APP("Image Viewer", OSLET_KIND_GIX, "C:/ICONS/VIEWER.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Image Viewer", OSLET_KIND_GIX, "C:/OSLET/ICONS/VIEWER.ICO", OSLET_APP_FLAG_NONE);
 
 /* Control IDs */
 #define ID_PICTURE    1
@@ -181,7 +181,7 @@ static void set_current_image(imgview_state_t *state, const char *path) {
 static void enter_fullscreen(imgview_state_t *state) {
     gix_app_window_desc_t fs_desc = {
         .title = "Image Viewer (full screen)",
-        .icon_path = "C:/ICONS/VIEWER.ICO",
+        .icon_path = "C:/OSLET/ICONS/VIEWER.ICO",
         .x = 0,
         .y = -WM_TITLEBAR_HEIGHT - 2,
         .w = WM_SCREEN_WIDTH + 2,
@@ -311,9 +311,9 @@ static void imgview_init(void *form, void *userdata) {
     state->base_w = state->auto_w = ((gui_form_t *)form)->win.w;
     state->base_h = state->auto_h = ((gui_form_t *)form)->win.h;
 
-    ctrl_set_image(form, ID_FULLSCREEN, "C:/ICONS/VIEWER.ICO");
-    ctrl_set_image(form, ID_PREV, "C:/ICONS/ARL.ICO");
-    ctrl_set_image(form, ID_NEXT, "C:/ICONS/ARR.ICO");
+    ctrl_set_image(form, ID_FULLSCREEN, "C:/OSLET/ICONS/VIEWER.ICO");
+    ctrl_set_image(form, ID_PREV, "C:/OSLET/ICONS/ARL.ICO");
+    ctrl_set_image(form, ID_NEXT, "C:/OSLET/ICONS/ARR.ICO");
 
     update_layout(form);
 
@@ -419,7 +419,7 @@ void _start(void) {
     static imgview_state_t state;
     static gix_app_desc_t app = {
         .title = "Image Viewer",
-        .icon_path = "C:/ICONS/VIEWER.ICO",
+        .icon_path = "C:/OSLET/ICONS/VIEWER.ICO",
         .x = 240,
         .y = 87,
         .w = 400,

@@ -3,7 +3,7 @@
 #include "../../lib/app.h"
 #include "../../lib/gix_app.h"
 
-OSLET_APP("System Information", OSLET_KIND_GIX, "C:/ICONS/METALET.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("System Information", OSLET_KIND_GIX, "C:/OSLET/ICONS/METALET.ICO", OSLET_APP_FLAG_NONE);
 
 static void *Form1 = 0;
 
@@ -55,7 +55,7 @@ __attribute__((section(".entry"), used))
 void _start(void) {
     static gix_app_desc_t app = {
         .title = "About osLET",
-        .icon_path = "C:/ICONS/METALET.ICO",
+        .icon_path = "C:/OSLET/ICONS/METALET.ICO",
         .x = 222,
         .y = 122,
         .w = 300,

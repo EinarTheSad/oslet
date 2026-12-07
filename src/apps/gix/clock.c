@@ -3,7 +3,7 @@
 #include "../../lib/gix_app.h"
 #include "../../lib/display.h"
 
-OSLET_APP("Clock", OSLET_KIND_GIX, "C:/ICONS/CLOCK.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Clock", OSLET_KIND_GIX, "C:/OSLET/ICONS/CLOCK.ICO", OSLET_APP_FLAG_NONE);
 
 #define WIN_W 120
 #define WIN_H 140
@@ -50,7 +50,7 @@ __attribute__((section(".entry"), used))
 void _start(void) {
     static gix_app_desc_t app = {
         .title = "Clock",
-        .icon_path = "C:/ICONS/CLOCK.ICO",
+        .icon_path = "C:/OSLET/ICONS/CLOCK.ICO",
         .x = 520,
         .y = 0,
         .w = WIN_W,

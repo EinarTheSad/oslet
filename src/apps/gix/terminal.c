@@ -9,7 +9,7 @@
 #include "../../win/wm_config.h"
 #include "../../lib/elf.h"  /* needed for mode detection */
 
-OSLET_APP("Terminal", OSLET_KIND_GIX, "C:/ICONS/TERMINAL.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Terminal", OSLET_KIND_GIX, "C:/OSLET/ICONS/TERMINAL.ICO", OSLET_APP_FLAG_NONE);
 
 #define INITIAL_COLS 80
 #define INITIAL_ROWS 25
@@ -26,7 +26,7 @@ OSLET_APP("Terminal", OSLET_KIND_GIX, "C:/ICONS/TERMINAL.ICO", OSLET_APP_FLAG_NO
 #define CANVAS_CTRL_ID 3
 #define MAX_CELLS (SYS_VC_MAX_COLS * SYS_VC_MAX_ROWS)
 #define INI_PATH "C:/OSLET/AGIX.INI"
-#define DEFAULT_FONT "C:/FONTS/MONO8X8.BMF"
+#define DEFAULT_FONT "C:/OSLET/FONTS/MONO8X8.BMF"
 #define INI_CAPACITY 16384
 #define FONT_PATH_SIZE 240
 
@@ -365,7 +365,7 @@ static void terminal_cleanup(void) {
 
 static int select_font(void) {
     char path[FONT_PATH_SIZE];
-    if (!gui_show_path_dialog_filtered("Open Font", "C:/FONTS/", "*.BMF",
+    if (!gui_show_path_dialog_filtered("Open Font", "C:/OSLET/FONTS/", "*.BMF",
                                        path, sizeof(path)))
         return 0;
     usr_bmf_font_t selected = {0};
@@ -574,7 +574,7 @@ void _start(void) {
         sys_exit();
         return;
     }
-    sys_win_set_icon(form, "C:/ICONS/TERMINAL.ICO");
+    sys_win_set_icon(form, "C:/OSLET/ICONS/TERMINAL.ICO");
     sys_win_menubar_enable(form);
     int file_menu = sys_win_menubar_add_menu(form, "File");
     int window_menu = sys_win_menubar_add_menu(form, "Window");

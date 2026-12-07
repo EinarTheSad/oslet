@@ -26,7 +26,7 @@ static void volume_cleanup(prog_instance_t *inst);
 
 const progmod_t volume_module = {
     .name = "Volume",
-    .icon_path = "C:/ICONS/SOUND.ICO",
+    .icon_path = "C:/OSLET/ICONS/SOUND.ICO",
     .init = volume_init,
     .update = 0,
     .handle_event = volume_event,
@@ -109,7 +109,7 @@ static int volume_init(prog_instance_t *inst) {
         free(state);
         return -1;
     }
-    sys_win_set_icon(state->form,"C:/ICONS/SOUND.ICO");
+    sys_win_set_icon(state->form,"C:/OSLET/ICONS/SOUND.ICO");
     sys_win_set_resizable(state->form, 0);
     prog_register_window(inst, state->form);
 
@@ -157,7 +157,7 @@ static int volume_event(prog_instance_t *inst, int win_idx,
         update_volume_display(state);
         apply_volume(state);
         if (sb->scrollbar.pressed == 0) {
-            sys_sound_play_wav("C:/SOUNDS/DING.WAV");
+            sys_sound_play_wav("C:/OSLET/SOUNDS/DING.WAV");
         }
         return PROG_EVENT_HANDLED;
     }

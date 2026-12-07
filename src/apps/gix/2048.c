@@ -3,7 +3,7 @@
 #include "../../lib/app.h"
 #include "../../drivers/keyboard.h"
 
-OSLET_APP("2048", OSLET_KIND_GIX, "C:/ICONS/2048.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("2048", OSLET_KIND_GIX, "C:/OSLET/ICONS/2048.ICO", OSLET_APP_FLAG_NONE);
 
 static void *Form1 = 0;
 static int board[4][4] = {0};
@@ -299,7 +299,7 @@ __attribute__((section(".entry"), used))
 void _start(void) {
     Form1 = sys_win_create_form("2048", 32, 24, 175, 240);
     sys_win_set_resizable(Form1, 0);
-    sys_win_set_icon(Form1,"C:/ICONS/2048.ICO");
+    sys_win_set_icon(Form1,"C:/OSLET/ICONS/2048.ICO");
     if (!Form1) {
         sys_exit();
         return;

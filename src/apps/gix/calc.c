@@ -4,7 +4,7 @@
 #include "../../lib/app.h"
 #include "../../lib/gix_app.h"
 
-OSLET_APP("Calculator", OSLET_KIND_GIX, "C:/ICONS/CALC.ICO", OSLET_APP_FLAG_NONE);
+OSLET_APP("Calculator", OSLET_KIND_GIX, "C:/OSLET/ICONS/CALC.ICO", OSLET_APP_FLAG_NONE);
 
 /* Calculator state */
 static double first_num = 0.0;
@@ -312,7 +312,7 @@ __attribute__((section(".entry"), used))
 void _start(void) {
     static gix_app_desc_t app = {
         .title = "Calculator",
-        .icon_path = "C:/ICONS/CALC.ICO",
+        .icon_path = "C:/OSLET/ICONS/CALC.ICO",
         .x = 330,
         .y = 122,
         .w = 159,

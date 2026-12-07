@@ -15,10 +15,10 @@
 bmf_font_t font_b, font_n, font_i, font_bi;
 
 void win_init_fonts(void) {
-    bmf_import(&font_b, "C:/FONTS/LSANS_B.BMF");
-    bmf_import(&font_n, "C:/FONTS/LSANS.BMF");
-    bmf_import(&font_i, "C:/FONTS/LSANS_I.BMF");
-    bmf_import(&font_bi, "C:/FONTS/LSANS_BI.BMF");
+    bmf_import(&font_b, "C:/OSLET/FONTS/LSANS_B.BMF");
+    bmf_import(&font_n, "C:/OSLET/FONTS/LSANS.BMF");
+    bmf_import(&font_i, "C:/OSLET/FONTS/LSANS_I.BMF");
+    bmf_import(&font_bi, "C:/OSLET/FONTS/LSANS_BI.BMF");
 }
 
 void win_create(window_t *win, int x, int y, int w, int h, const char *title) {
@@ -76,10 +76,9 @@ void win_destroy(window_t *win) {
     }
 
     win->is_visible = 0;
-    if (win->saved_bg) {
-        kfree(win->saved_bg);
-        win->saved_bg = NULL;
-    }
+    void *saved_bg = win->saved_bg;
+    win->saved_bg = NULL;
+    if (saved_bg) kfree(saved_bg);
     mouse_invalidate_buffer();
 }
 
@@ -270,7 +269,7 @@ void win_msgbox_create(msgbox_t *box, const char *msg, const char *btn, const ch
                 token[i++] = c >= 'a' && c <= 'z' ? c - 32 : c;
             }
             token[i] = '\0';
-            snprintf(path, sizeof(path), "C:/ICONS/%s.ICO", token);
+            snprintf(path, sizeof(path), "C:/OSLET/ICONS/%s.ICO", token);
         }
         box->icon_bitmap = bitmap_load_from_file(path);
     }
