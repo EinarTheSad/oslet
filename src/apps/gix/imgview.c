@@ -15,7 +15,7 @@ OSLET_APP("Image Viewer", OSLET_KIND_GIX, "C:/ICONS/VIEWER.ICO", OSLET_APP_FLAG_
 #define ID_PREV       6
 #define ID_NEXT       7
 #define ID_FULLSCREEN 8
-#define IMGVIEW_FILE_FILTER "*.bmp;*.ico;*.jpg;*.jpeg"
+#define IMGVIEW_FILE_FILTER "*.bmp;*.ico;*.jpg;*.jpeg;*.gif"
 #define IMGVIEW_MAX_ENTRIES 256
 #define IMGVIEW_PATH_MAX    256
 
@@ -36,6 +36,12 @@ typedef struct {
     int fullscreen;
     void *fs_form;
     char image_path[IMGVIEW_PATH_MAX];
+    char shown[IMGVIEW_PATH_MAX];
+    sys_gif_info_t gif;
+    int frame;
+    uint32_t next_frame;
+    int base_w, base_h;
+    int auto_w, auto_h;
     sys_dirent_t entries[IMGVIEW_MAX_ENTRIES];
 } imgview_state_t;
 
@@ -52,7 +58,8 @@ static int gather_images(imgview_state_t *state, const char *dir) {
             (str_ends_with_icase(entry->name, ".bmp") ||
              str_ends_with_icase(entry->name, ".ico") ||
              str_ends_with_icase(entry->name, ".jpg") ||
-             str_ends_with_icase(entry->name, ".jpeg"))) {
+             str_ends_with_icase(entry->name, ".jpeg") ||
+             str_ends_with_icase(entry->name, ".gif"))) {
             if (out != i) state->entries[out] = *entry;
             out++;
         }
@@ -61,13 +68,90 @@ static int gather_images(imgview_state_t *state, const char *dir) {
     return out;
 }
 
+static int animated(const imgview_state_t *state) {
+    return state->gif.frames > 1;
+}
+
+static int be16(const uint8_t *p) { return (p[0] << 8) | p[1]; }
+static int le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
+static int le32(const uint8_t *p) { return le16(p) | (le16(p + 2) << 16); }
+
+/* Reads the pixel size from the file header; returns 0 on success. */
+static int image_size(imgview_state_t *state, const char *path, int *w, int *h) {
+    uint8_t *b = (uint8_t *)state->entries;
+    int n, fd = sys_open(path, "r");
+
+    if (fd < 0) return -1;
+    n = sys_read(fd, b, sizeof(state->entries));
+    sys_close(fd);
+    if (n < 26) return -1;
+
+    if (b[0] == 'B' && b[1] == 'M') {
+        *w = le32(b + 18);
+        *h = le32(b + 22);
+        if (*h < 0) *h = -*h;
+    } else if (b[0] == 'G' && b[1] == 'I') {
+        *w = le16(b + 6);
+        *h = le16(b + 8);
+    } else if (b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0) {
+        *w = b[6] ? b[6] : 256;
+        *h = b[7] ? b[7] : 256;
+    } else if (b[0] == 0xFF && b[1] == 0xD8) {
+        int i = 2;
+        *w = *h = 0;
+        while (i + 9 < n && b[i] == 0xFF) {
+            int m = b[i + 1];
+            if (m >= 0xC0 && m <= 0xC2) {
+                *h = be16(b + i + 5);
+                *w = be16(b + i + 7);
+                break;
+            }
+            i += 2 + be16(b + i + 2);
+        }
+    } else {
+        return -1;
+    }
+    return *w > 0 && *h > 0 ? 0 : -1;
+}
+
+static void update_layout(void *form);
+
+/* Fits the window to the image unless it is bigger than the size the user chose. */
+static void fit_window(imgview_state_t *state, const char *path) {
+    gui_form_t *f = state->form;
+    int iw, ih, w, h;
+
+    if (!f || state->fullscreen || f->win.is_maximized || f->win.is_minimized) return;
+    if (image_size(state, path, &iw, &ih) != 0) return;
+
+    w = iw + 16;
+    h = ih + 77;
+    if (w > state->base_w || h > state->base_h) {
+        w = state->base_w;
+        h = state->base_h;
+    }
+    if (w < 116) w = 116;
+    if (h < 177) h = 177;
+    if (w == f->win.w && h == f->win.h) return;
+
+    state->auto_w = w;
+    state->auto_h = h;
+    if (sys_win_set_size(f, w, h) == 0) update_layout(f);
+}
+
 static void draw_current_image(imgview_state_t *state) {
     void *form = state->fullscreen ? state->fs_form : state->form;
 
     if (!form || !state->image_path[0]) return;
 
-    ctrl_set_image(form, ID_PICTURE, state->image_path);
-    sys_win_draw(form);
+    if (animated(state))
+        snprintf(state->shown, sizeof(state->shown), "%s#%d", state->image_path, state->frame);
+    else
+        strcpy(state->shown, state->image_path);
+    ctrl_set_image(form, ID_PICTURE, state->shown);
+    /* Redraw through the compositor when unfocused so windows above stay on top. */
+    if (sys_win_is_focused(form)) sys_win_draw(form);
+    else sys_win_mark_dirty(form);
     sys_mouse_invalidate();
 }
 
@@ -75,6 +159,17 @@ static void set_current_image(imgview_state_t *state, const char *path) {
     if (!path || !path[0] || strlen(path) >= sizeof(state->image_path)) return;
 
     strcpy(state->image_path, path);
+    state->frame = 0;
+    state->gif.frames = 0;
+    if (str_ends_with_icase(path, ".gif") && strlen(path) < sizeof(state->image_path) - 8 &&
+        sys_gfx_gif_info(path, &state->gif) == 0 && animated(state)) {
+        uint16_t delay = state->gif.delay[0];
+        state->next_frame = sys_uptime() + (delay < 2 ? 10 : delay);
+    } else {
+        state->gif.frames = 0;
+        sys_gfx_gif_info("", &state->gif);
+    }
+    fit_window(state, path);
     draw_current_image(state);
     void *form = state->fullscreen ? state->fs_form : state->form;
     gui_control_t *picture = sys_win_get_control(form, ID_PICTURE);
@@ -122,7 +217,7 @@ static void exit_fullscreen(imgview_state_t *state) {
     sys_win_restore_form(state->form);
     gui_control_t *picture = sys_win_get_control(state->form, ID_PICTURE);
     if (picture && !picture->picturebox.load_failed &&
-        strcmp(picture->text, state->image_path) == 0) {
+        strcmp(picture->text, state->shown) == 0) {
         sys_win_draw(state->form);
         sys_mouse_invalidate();
     } else {
@@ -213,7 +308,9 @@ static void imgview_init(void *form, void *userdata) {
     state->form = form;
     state->fullscreen = 0;
     state->fs_form = NULL;
-    
+    state->base_w = state->auto_w = ((gui_form_t *)form)->win.w;
+    state->base_h = state->auto_h = ((gui_form_t *)form)->win.h;
+
     ctrl_set_image(form, ID_FULLSCREEN, "C:/ICONS/VIEWER.ICO");
     ctrl_set_image(form, ID_PREV, "C:/ICONS/ARL.ICO");
     ctrl_set_image(form, ID_NEXT, "C:/ICONS/ARR.ICO");
@@ -228,7 +325,13 @@ static void imgview_init(void *form, void *userdata) {
 }
 
 static void imgview_resize(void *form, void *userdata) {
-    (void)userdata;
+    imgview_state_t *state = userdata;
+    gui_form_t *f = form;
+
+    if (f->win.w != state->auto_w || f->win.h != state->auto_h) {
+        state->base_w = state->auto_w = f->win.w;
+        state->base_h = state->auto_h = f->win.h;
+    }
     update_layout(form);
 }
 
@@ -282,6 +385,13 @@ static void imgview_tick(void *form, void *userdata) {
         k = sys_get_key_nonblock();
     }
 
+    if (animated(state) && (int32_t)(sys_uptime() - state->next_frame) >= 0) {
+        state->frame = (state->frame + 1) % state->gif.frames;
+        uint16_t delay = state->gif.delay[state->frame];
+        state->next_frame = sys_uptime() + (delay < 2 ? 10 : delay);
+        draw_current_image(state);
+    }
+
     if (k == KEY_LEFT) {
         navigate_dir(state, -1);
     } else if (k == KEY_RIGHT) {
@@ -297,6 +407,7 @@ static void imgview_cleanup(void *form, void *userdata) {
     imgview_state_t *state = userdata;
     (void)form;
 
+    sys_gfx_gif_info("", &state->gif);
     if (state->fs_form) {
         gix_app_destroy_window(state->fs_form);
         state->fs_form = NULL;

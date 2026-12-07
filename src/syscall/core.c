@@ -2,6 +2,9 @@
 #include "gui.h"
 #include "../arch/cpu.h"
 
+int gfx_gif_info(const char *path, sys_gif_info_t *info);
+int gfx_gif_pixels(const char *path, uint8_t *dst, uint32_t cap);
+
 #define MAX_OPEN_FILES 32
 static char shell_version_buf[64] = "";
 static int textmode_requested = 0;
@@ -1660,6 +1663,24 @@ static uint32_t handle_graphics(uint32_t al, uint32_t ebx,
             memcpy_s(palette, (const void*)ebx, sizeof(palette));
             int result = gfx_enter_textmode(palette);
             if (result == DISPLAY_SWITCH_RESTORE_FAILED) display_recovery_reboot();
+            return (uint32_t)result;
+        }
+        case 0x21: {
+            char path[256];
+            if (sys_copy_string(path, ebx, sizeof(path)) != 0) return (uint32_t)-1;
+            if (path[0] && !sys_range_writable(ecx, sizeof(sys_gif_info_t))) return (uint32_t)-1;
+            mouse_busy_begin();
+            int result = gfx_gif_info(path, (sys_gif_info_t*)ecx);
+            mouse_busy_end();
+            return (uint32_t)result;
+        }
+        case 0x22: {
+            char path[256];
+            if (sys_copy_string(path, ebx, sizeof(path)) != 0 || !sys_range_writable(ecx, edx))
+                return (uint32_t)-1;
+            mouse_busy_begin();
+            int result = gfx_gif_pixels(path, (uint8_t*)ecx, edx);
+            mouse_busy_end();
             return (uint32_t)result;
         }
         case 0x1d:

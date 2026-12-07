@@ -8,6 +8,7 @@
 #include "../../lib/string.h"
 #include "../../drivers/keyboard.h"
 #include "../../win/menu.h"
+#include "../../lib/cgif/cgif.h"
 
 OSLET_APP("PaintLET", OSLET_KIND_GIX, "C:/ICONS/PAINT.ICO", OSLET_APP_FLAG_NONE);
 
@@ -1014,6 +1015,23 @@ done:
     return ok;
 }
 
+/* Only static GIFs can be edited; animated ones set *animated. */
+static int load_gif(const char *path, image_t *image, int *animated) {
+    sys_gif_info_t *info = allocate(sizeof(*info));
+    int ok = 0;
+    if (!info) return 0;
+    if (sys_gfx_gif_info(path, info) == 0) {
+        if (info->frames > 1) *animated = 1;
+        else if (new_image(image, info->width, info->height, 0)) {
+            ok = sys_gfx_gif_pixels(path, image->pixels, (uint32_t)info->width * info->height) == 0;
+            if (!ok) release_image(image);
+        }
+        sys_gfx_gif_info("", info);
+    }
+    sys_free(info);
+    return ok;
+}
+
 static int save_bmp(const char *path, const image_t *image) {
     uint8_t palette[16][3];
     if (sys_gfx_get_palette_data(palette) != 0) return 0;
@@ -1044,6 +1062,44 @@ static int save_bmp(const char *path, const image_t *image) {
     return ok;
 }
 
+static int write_gif(void *fd, const uint8_t *data, const size_t size) {
+    return write_exact((int)(intptr_t)fd, data, size) ? 0 : -1;
+}
+
+static int save_gif(const char *path, const image_t *image) {
+    uint8_t palette[16][3];
+    if (image->w > 0xffff || image->h > 0xffff || sys_gfx_get_palette_data(palette) != 0) return 0;
+    uint32_t count = (uint32_t)image->w * image->h;
+    uint8_t *indices = image->pixels;
+    int high = 0;
+    for (uint32_t i = 0; i < count && !high; i++) high = image->pixels[i] > 15;
+    if (high) {
+        indices = allocate(count);
+        if (!indices) return 0;
+        for (uint32_t i = 0; i < count; i++) indices[i] = image->pixels[i] & 15;
+    }
+    int fd = sys_open(path, "w");
+    if (fd < 0) { if (high) sys_free(indices); return 0; }
+    CGIF_Config config = {0};
+    config.pGlobalPalette = &palette[0][0];
+    config.numGlobalPaletteEntries = 16;
+    config.width = image->w;
+    config.height = image->h;
+    config.pWriteFn = write_gif;
+    config.pContext = (void *)(intptr_t)fd;
+    CGIF *gif = cgif_newgif(&config);
+    int ok = gif != NULL;
+    if (ok) {
+        CGIF_FrameConfig frame = {0};
+        frame.pImageData = indices;
+        ok = cgif_addframe(gif, &frame) == CGIF_OK;
+        if (cgif_close(gif) != CGIF_OK) ok = 0;
+    }
+    if (sys_close(fd) != 0) ok = 0;
+    if (high) sys_free(indices);
+    return ok;
+}
+
 static int save(paint_t *s, int save_as) {
     char path[256];
     int choose_path = save_as || !s->path[0];
@@ -1052,7 +1108,7 @@ static int save(paint_t *s, int save_as) {
         path[sizeof(path) - 1] = '\0';
     } else {
         if (!gui_show_path_dialog_filtered("Save As", s->path[0] ? s->path : "C:/UNTITLED.BMP",
-                                           "*.bmp;*.ico", path, sizeof(path))) return 0;
+                                           "*.bmp;*.ico;*.gif", path, sizeof(path))) return 0;
     }
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
@@ -1062,8 +1118,9 @@ static int save(paint_t *s, int save_as) {
             return 0;
         }
         strcat(path, ".BMP");
-    } else if (!str_ends_with_icase(path, ".bmp") && !str_ends_with_icase(path, ".ico")) {
-        error("Use a .BMP or .ICO file name.");
+    } else if (!str_ends_with_icase(path, ".bmp") && !str_ends_with_icase(path, ".ico") &&
+               !str_ends_with_icase(path, ".gif")) {
+        error("Use a .BMP, .ICO or .GIF file name.");
         return 0;
     }
     if (choose_path) {
@@ -1073,7 +1130,8 @@ static int save(paint_t *s, int save_as) {
             if (sys_win_msgbox("Replace the existing file?", "Yes|No", "Save As") != 1) return 0;
         }
     }
-    if (!save_bmp(path, &s->image)) {
+    if (!(str_ends_with_icase(path, ".gif") ? save_gif(path, &s->image)
+                                            : save_bmp(path, &s->image))) {
         error("Could not save the complete image. The destination may be incomplete.");
         return 0;
     }
@@ -1544,8 +1602,13 @@ static int menu_action(paint_t *s, int id) {
         if (id == NEW) {
             if (!new_image(&image, 320, 240, 15)) { error("Not enough memory for a new image."); return 0; }
         } else {
-            if (!gui_show_path_dialog_filtered("Open", "C:/*.bmp;*.ico", "*.bmp;*.ico", path, sizeof(path))) return 0;
-            if (!load_bmp(path, &image)) { error("Could not open this BMP or ICO image."); return 0; }
+            int animated = 0;
+            if (!gui_show_path_dialog_filtered("Open", "C:/*.bmp;*.ico;*.gif", "*.bmp;*.ico;*.gif", path, sizeof(path))) return 0;
+            if (!(str_ends_with_icase(path, ".gif") ? load_gif(path, &image, &animated)
+                                                    : load_bmp(path, &image))) {
+                error(animated ? "Animated GIFs cannot be edited." : "Could not open this BMP, ICO or GIF image.");
+                return 0;
+            }
         }
         strncpy(s->path, path, sizeof(s->path) - 1);
         s->path[sizeof(s->path) - 1] = '\0';

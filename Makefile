@@ -66,6 +66,11 @@ AGIX_SRCS        := $(wildcard $(SRC)/apps/agix/*.c)
 AGIX_TARGETS     := $(patsubst $(SRC)/apps/agix/%.c,%.elf,$(AGIX_SRCS))
 AGIX_OBJS        := $(patsubst $(SRC)/apps/agix/%.c,$(APPS_AGIX_OBJ_DIR)/%.o,$(AGIX_SRCS))
 
+CGIF_DIR         = $(SRC)/lib/cgif
+CGIF_OBJ_DIR     = $(CURDIR)/$(BUILD)/obj/cgif
+CGIF_OBJS        = $(CGIF_OBJ_DIR)/cgif.o $(CGIF_OBJ_DIR)/cgif_raw.o
+CGIF_INCLUDES    = -I$(CGIF_DIR)
+
 GIX_SRCS         := $(wildcard $(SRC)/apps/gix/*.c)
 GIX_TARGETS      := $(patsubst $(SRC)/apps/gix/%.c,%.elf,$(GIX_SRCS))
 GIX_OBJS         := $(patsubst $(SRC)/apps/gix/%.c,$(APPS_GIX_OBJ_DIR)/%.o,$(GIX_SRCS))
@@ -75,7 +80,7 @@ PROGRAM_BINARIES := $(addprefix $(BUILD_BIN)/,$(SHELL_TARGETS) $(AGIX_TARGETS) $
 DEP_FILES        := $(KERNEL_OBJS:.o=.d) $(LIB_OBJS:.o=.d) \
                     $(LIB_OBJ_DIR)/elf.d $(LIB_OBJ_DIR)/mode_marker_gix.d \
                     $(LIB_OBJ_DIR)/mode_marker_agix.d $(SHELL_OBJS:.o=.d) \
-                    $(AGIX_OBJS:.o=.d) $(GIX_OBJS:.o=.d)
+                    $(AGIX_OBJS:.o=.d) $(GIX_OBJS:.o=.d) $(CGIF_OBJS:.o=.d)
 
 .PHONY: all kernel run run-ahci run-usb clean clean-all disk fresh-disk install binstall binaries update full programs FORCE $(PROGRAM_NAMES)
 
@@ -130,9 +135,16 @@ $(APPS_AGIX_OBJ_DIR)/%.o: $(SRC)/apps/agix/%.c $(BINARY_CONFIG_STAMP)
 
 $(APPS_GIX_OBJ_DIR)/%.o: $(SRC)/apps/gix/%.c $(BINARY_CONFIG_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(BINCFLAGS) -DGIX_BUILD -c $< -o $@
+	$(CC) $(BINCFLAGS) $(CGIF_FLAGS) -DGIX_BUILD -c $< -o $@
 
-programs: $(LIB_OBJS) $(LIB_OBJ_DIR)/elf.o \
+$(CGIF_OBJ_DIR)/%.o: $(CGIF_DIR)/%.c $(BINARY_CONFIG_STAMP)
+	@mkdir -p $(dir $@)
+	$(CC) $(BINCFLAGS) $(CGIF_INCLUDES) -c $< -o $@
+
+$(APPS_GIX_OBJ_DIR)/paint.o: CGIF_FLAGS = $(CGIF_INCLUDES)
+$(BUILD_BIN)/paint.elf: $(CGIF_OBJS)
+
+programs: $(CGIF_OBJS) $(LIB_OBJS) $(LIB_OBJ_DIR)/elf.o \
           $(LIB_OBJ_DIR)/mode_marker_gix.o $(LIB_OBJ_DIR)/mode_marker_agix.o \
           $(SHELL_OBJS) $(AGIX_OBJS) $(GIX_OBJS)
 
@@ -240,7 +252,8 @@ install: $(CURDIR)/$(BUILD)/$(TARGET)
 	$(SUDO) cp $(SRC)/assets/ico/paint/*.[iI][cC][oO] mnt/ICONS/PAINT/ 2>/dev/null || true; \
 	$(SUDO) mkdir -p mnt/SOUNDS; \
 	$(SUDO) cp $(SRC)/assets/wav/*.[wW][aA][vV] mnt/SOUNDS/ 2>/dev/null || true; \
-	$(SUDO) mkdir -p mnt/OSLET; \
+	$(SUDO) mkdir -p mnt/OSLET/GIF; \
+	$(SUDO) cp $(SRC)/assets/gif/*.[gG][iI][fF] mnt/OSLET/GIF/ 2>/dev/null || true; \
 	$(SUDO) cp $(SRC)/assets/bmp/*.[bB][mM][pP] mnt/OSLET/ 2>/dev/null || true; \
 	for f in $(SRC)/assets/pal/*.[pP][aA][lL]; do \
 		[ -f "$$f" ] || continue; \

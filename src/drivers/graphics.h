@@ -121,6 +121,8 @@ void gfx_fillrect_gradient(int x, int y, int w, int h,
 int gfx_load_bmp_4bit(const char *path, int dest_x, int dest_y);
 int gfx_load_bmp_4bit_ex(const char *path, int dest_x, int dest_y, int transparent);
 uint8_t* gfx_load_bmp_to_buffer(const char *path, int *out_width, int *out_height);
+uint8_t* gfx_load_gif(const char *path, int frame, int *out_width, int *out_height);
+int gfx_gif_split(const char *path, char *base, int *frame);
 const uint32_t *gfx_bmp_colors(const uint8_t *data);
 int gfx_bmp_set_colors(uint8_t *data, uint32_t *colors);
 int gfx_bmp_set_masked_colors(uint8_t *data, uint32_t *colors);

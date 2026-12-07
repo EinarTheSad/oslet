@@ -124,6 +124,18 @@ static inline int sys_proc_set_icon(int tid, const char *icon_path) {
 #define SYS_GFX_SAVE_REGION  0x091E
 #define SYS_GFX_RESTORE_REGION 0x091F
 #define SYS_GFX_DITHER_RECT  0x0920
+#define SYS_GFX_GIF_INFO     0x0921 /* Pin a GIF and read its frame delays; "" releases it */
+
+#define SYS_GFX_GIF_PIXELS   0x0922 /* Frame 0 of a GIF as one palette index per byte */
+
+#define GIF_MAX_FRAMES 256
+
+typedef struct {
+    uint16_t width;
+    uint16_t height;
+    uint16_t frames;
+    uint16_t delay[GIF_MAX_FRAMES]; /* In 1/100 s */
+} sys_gif_info_t;
 
 typedef struct {
     uint32_t width;
@@ -1221,6 +1233,19 @@ static inline int sys_gfx_dither_rect(const sys_gfx_region_t *region,
                        "c"((uint32_t)(uint8_t)c1 |
                             ((uint32_t)(uint8_t)c2 << 8)));
     return result;
+}
+
+/* Frame N of a pinned GIF is loaded as an image path of the form "FILE.GIF#N". */
+static inline int sys_gfx_gif_info(const char *path, sys_gif_info_t *info) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_GFX_GIF_INFO), "b"(path), "c"(info) : "memory");
+    return ret;
+}
+
+static inline int sys_gfx_gif_pixels(const char *path, uint8_t *pixels, uint32_t size) {
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_GFX_GIF_PIXELS), "b"(path), "c"(pixels), "d"(size) : "memory");
+    return ret;
 }
 
 static inline int sys_gfx_vbe_discover(void) {

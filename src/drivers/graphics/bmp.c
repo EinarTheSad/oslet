@@ -296,6 +296,11 @@ fail:
 }
 
 uint8_t* gfx_load_bmp_to_buffer(const char *path, int *out_width, int *out_height) {
+    char gif_path[256];
+    int gif_frame;
+    if (gfx_gif_split(path, gif_path, &gif_frame))
+        return gfx_load_gif(gif_path, gif_frame, out_width, out_height);
+
     fat32_file_t *f = fat32_open(path, "r");
     if (!f) return NULL;
 
@@ -312,6 +317,11 @@ uint8_t* gfx_load_bmp_to_buffer(const char *path, int *out_width, int *out_heigh
         uint8_t *image = gfx_load_ico_file(f, out_width, out_height);
         fat32_close(f);
         return image;
+    }
+
+    if (magic == 0x4947) {
+        fat32_close(f);
+        return gfx_load_gif(path, 0, out_width, out_height);
     }
 
     if (magic == 0xD8FF) {
