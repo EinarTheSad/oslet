@@ -16,6 +16,8 @@
 #include "drivers/ata.h"
 #include "drivers/ahci.h"
 #include "drivers/usb.h"
+#include "drivers/block.h"
+#include "drivers/fdc.h"
 #include "drivers/fat32.h"
 #include "arch/gdt.h"
 #include "arch/multiboot.h"
@@ -31,6 +33,12 @@ extern uint8_t __kernel_end;
 extern uint32_t multiboot_info_ptr;
 
 uint32_t boot_device = 0xFFFFFFFF;
+
+static int has_system_shell(void) {
+    fat32_dirent_t entry;
+    return fat32_stat("C:/SHELL.ELF", &entry) == 0 &&
+           !entry.is_directory && entry.size != 0;
+}
 
 static void boot_sequence(void) {
     multiboot_info_t *mbi = (multiboot_info_t*)(uintptr_t)multiboot_info_ptr;
@@ -133,6 +141,20 @@ static void boot_sequence(void) {
     vga_set_color(0, 7);
     printf(" ] Paging\n");
 
+    block_init();
+    uint32_t storage_count = block_device_count();
+    fdc_init();
+    printf("[");
+    if (block_device_count() > storage_count) {
+        vga_set_color(0, 10);
+        printf(" OK ");
+    } else {
+        vga_set_color(0, 8);
+        printf("NONE");
+    }
+    vga_set_color(0, 7);
+    printf("] Floppy drives\n");
+
     usb_init();
     printf("[");
     if (usb_ready()) {
@@ -143,13 +165,7 @@ static void boot_sequence(void) {
         printf("NONE");
     }
     vga_set_color(0, 7);
-    printf("] USB storage");
-    if (!usb_ready()) {
-        printf(" (");
-        printf("%s", usb_status());
-        printf(")");
-    }
-    printf("\n");
+    printf("] USB storage\n");
 
     gdt_init();
     printf("[ ");
@@ -198,7 +214,7 @@ static void boot_sequence(void) {
     printf("\n");
 
     fat32_init();
-       
+
     tasking_init();
     syscall_init();
     timer_enable_scheduling();
@@ -208,95 +224,65 @@ static void boot_sequence(void) {
     vga_set_color(0, 7);
     printf(" ] Multitasking\n");
 
-    int mounted_c = 0;
-
-    if (usb_ready()) {
-        vga_set_color(0, 8);
-        printf("[ .. ] Attempting to mount USB drive C...");
-        vga_set_color(0, 7);
-
-        ata_use_usb(1);
-        if (fat32_mount_auto('C') == 0) {
-            mounted_c = 1;
-            printf("\r[");
-            vga_set_color(0, 10);
-            printf(" OK");
-            vga_set_color(0, 7);
-            printf(" ] Mounted drive C from USB storage         \n");
-        } else {
-            ata_use_usb(0);
-            printf("\r[");
-            vga_set_color(0, 8);
-            printf("SKIP");
-            vga_set_color(0, 7);
-            printf("] USB filesystem mount failed, trying AHCI...\n");
-        }
+    (void)ata_identify();
+    for (uint32_t i = 0; i < block_device_count(); i++) {
+        block_device_t *device = block_device_at(i);
+        if (!device || !(device->flags & BLOCK_FLAG_FLOPPY))
+            continue;
+        uint8_t letter = device->name[2] == '0' ? 'A' :
+                         device->name[2] == '1' ? 'B' : 0;
+        if (!letter) continue;
+        fat32_bind_removable(letter, device);
+        if (fat32_mount_auto_device(letter, device) == 0)
+            printf("[ OK ] Mounted floppy %c from %s\n", letter,
+                   device->name);
     }
 
-    if (!mounted_c && ahci_ready()) {
-        ata_use_ahci(1);
-        vga_set_color(0, 8);
-        printf("[ .. ] Attempting to mount AHCI drive C...");
-        vga_set_color(0, 7);
-
-        if (fat32_mount_auto('C') == 0) {
-            mounted_c = 1;
-            printf("\r[");
-            vga_set_color(0, 10);
-            printf(" OK");
-            vga_set_color(0, 7);
-            printf(" ] Mounted drive C from AHCI/SATA           \n");
-        } else {
-            ata_use_ahci(0);
-            printf("\r[");
-            vga_set_color(0, 8);
-            printf("SKIP");
-            vga_set_color(0, 7);
-            printf("] AHCI filesystem mount failed, trying ATA...\n");
-        }
-    }
-
-    if (!mounted_c) {
-        ata_use_usb(0);
-        ata_use_ahci(0);
-        vga_set_color(0, 8);
-        printf("[ .. ] Attempting to identify ATA drive C...");
-
-        if (ata_identify() == 0) {
-            for (volatile int i = 0; i < 1000; i++);
-            printf("\r[ .. ] Attempting to auto-mount ATA drive C...");
-            vga_set_color(0, 7);
-
-            if (fat32_mount_auto('C') == 0) {
-                mounted_c = 1;
-                printf("\r[");
-                vga_set_color(0, 10);
-                printf(" OK");
-                vga_set_color(0, 7);
-                printf(" ] Mounted drive C from ATA                  \n");
-            } else {
-                printf("\r[");
-                vga_set_color(0, 8);
-                printf("SKIP");
-                vga_set_color(0, 7);
-                printf("] ATA filesystem mount failed                \n");
+    block_device_t *system_device = 0;
+    for (uint32_t pass = 0; pass < 2 && !system_device; pass++) {
+        for (uint32_t i = 0; i < block_device_count(); i++) {
+            block_device_t *device = block_device_at(i);
+            if (!device || (device->flags & BLOCK_FLAG_FLOPPY))
+                continue;
+            int optical = (device->flags & BLOCK_FLAG_OPTICAL) != 0;
+            if (optical != (pass != 0))
+                continue;
+            if (fat32_mount_auto_device('C', device) == 0) {
+                if (has_system_shell()) {
+                    system_device = device;
+                    printf("[ OK ] Mounted drive C from %s\n", device->name);
+                    break;
+                }
+                (void)fat32_unmount_drive('C');
             }
-        } else {
-            printf("\r[");
-            vga_set_color(0, 8);
-            printf("SKIP");
-            vga_set_color(0, 7);
-            printf("] No ATA drive detected                      \n");
         }
     }
 
-    if (!mounted_c) {
-        printf("\r[");
+    if (!system_device) {
+        printf("[");
         vga_set_color(0, 12);
         printf("FAIL");
         vga_set_color(0, 7);
         printf("] Could not mount drive C                    \n");
         for (;;) __asm__ volatile ("hlt");
+    }
+
+    uint8_t next_letter = 'D';
+    for (uint32_t i = 0; i < block_device_count() && next_letter <= 'Z'; i++) {
+        block_device_t *device = block_device_at(i);
+        if (!device || device == system_device ||
+            (device->flags & BLOCK_FLAG_FLOPPY))
+            continue;
+        int optical = (device->flags & BLOCK_FLAG_OPTICAL) != 0;
+        if (optical)
+            fat32_bind_removable(next_letter, device);
+        if (fat32_mount_auto_device(next_letter, device) == 0) {
+            printf("[ OK ] Mounted drive %c from %s\n", next_letter,
+                   device->name);
+            next_letter++;
+        } else if (optical) {
+            next_letter++;
+        }
     }
 
     win_init_fonts();

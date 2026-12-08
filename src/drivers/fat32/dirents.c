@@ -26,8 +26,7 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     if (!vol || !name || !out || !vol->bytes_per_sector ||
         !vol->sectors_per_cluster ||
         vol->sectors_per_cluster > UINT32_MAX / vol->bytes_per_sector ||
-        dir_cluster < 2 || dir_cluster >= FAT32_EOC ||
-        dir_cluster - 2 >= vol->data_clusters) return -1;
+        !fat_directory_cluster_valid(vol, dir_cluster)) return -1;
     char search[11];
     parse_filename(name, search);
     const char *dot = NULL;
@@ -55,10 +54,12 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     uint32_t cluster = dir_cluster;
     uint32_t traversed = 0;
     lfn_state_t lfn = {0};
-    while (cluster < FAT32_EOC) {
-        if (cluster < 2 || cluster - 2 >= vol->data_clusters ||
-            traversed++ >= vol->data_clusters || !vol->fat_cache ||
-            cluster >= vol->fat_cache_size / 4) {
+    uint32_t max_clusters = vol->data_clusters +
+        (vol->root_dir_sectors + vol->sectors_per_cluster - 1) /
+        vol->sectors_per_cluster;
+    while (!fat_is_end(vol, cluster)) {
+        if (!fat_directory_cluster_valid(vol, cluster) ||
+            traversed++ >= max_clusters) {
             kfree(cluster_buf);
             return -1;
         }
@@ -68,7 +69,7 @@ int find_in_dir(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
         }
         
         fat32_direntry_t *entries = (fat32_direntry_t*)cluster_buf;
-        uint32_t count = cluster_size / 32;
+        uint32_t count = fat_directory_entry_count(vol, cluster);
         for (uint32_t i = 0; i < count; i++) {
             if (entries[i].name[0] == 0x00) {
                 kfree(cluster_buf);
@@ -184,14 +185,19 @@ int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
     if (!cluster_buf) return -1;
     
     uint32_t cluster = dir_cluster;
-    while (cluster >= 2 && cluster < FAT32_EOC) {
+    uint32_t traversed = 0;
+    uint32_t max_clusters = vol->data_clusters +
+        (vol->root_dir_sectors + vol->sectors_per_cluster - 1) /
+        vol->sectors_per_cluster;
+    while (fat_directory_cluster_valid(vol, cluster) &&
+           traversed++ < max_clusters) {
             if (read_cluster(vol, cluster, cluster_buf) != 0) {
                 kfree(cluster_buf);
                 return -1;
             }
         
         fat32_direntry_t *entries = (fat32_direntry_t*)cluster_buf;
-        uint32_t count = cluster_size / 32;
+        uint32_t count = fat_directory_entry_count(vol, cluster);
         int free_start = -1;
         int free_count = 0;
         
@@ -251,7 +257,12 @@ int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
         }
         
         uint32_t next = get_next_cluster(vol, cluster);
-        if (next >= FAT32_EOC) {
+        if (fat_is_end(vol, next)) {
+            if (vol->filesystem_type != FAT32_FORMAT_FAT32 &&
+                cluster >= FAT_ROOT_CLUSTER_BASE) {
+                kfree(cluster_buf);
+                return -1;
+            }
             uint32_t new_cluster = alloc_cluster(vol);
             if (new_cluster == 0) {
                 kfree(cluster_buf);
@@ -261,7 +272,7 @@ int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
             set_next_cluster(vol, cluster, new_cluster);
             memset_s(cluster_buf, 0, cluster_size);
             if (write_cluster(vol, new_cluster, cluster_buf) != 0) {
-                set_next_cluster(vol, cluster, FAT32_EOC);
+                set_next_cluster(vol, cluster, fat_end_marker(vol));
                 free_cluster_chain(vol, new_cluster);
                 kfree(cluster_buf);
                 return -1;

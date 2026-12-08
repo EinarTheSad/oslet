@@ -84,6 +84,7 @@ typedef struct {
     sys_dirent_t file_scan_entries[MAX_FILE_SCAN_ITEMS];
     int tree_count;
     int selected_tree_index;
+    uint32_t drive_mask;
     file_item_t file_items[MAX_FILE_ITEMS];
     int file_count;
     int file_scroll_offset;
@@ -329,12 +330,10 @@ static int tree_visible_to_item(int visible_index) {
 static int tree_model_valid(void) {
     if (state.tree_count <= 0 || state.tree_count > MAX_TREE_ITEMS)
         return 0;
-    if (state.tree_items[0].level != 0 || strcmp(state.tree_items[0].full_path, "C:/") != 0)
+    if (state.tree_items[0].level != 0 || state.tree_items[0].full_path[1] != ':')
         return 0;
 
     for (int i = 1; i < state.tree_count; i++) {
-        if (state.tree_items[i].level == 0)
-            return 0;
         if (state.tree_items[i].level > state.tree_items[i - 1].level + 1)
             return 0;
     }
@@ -448,14 +447,30 @@ static void tree_reload_children_for_path(const char *path) {
         state.tree_items[idx].flags |= TREE_ITEM_EXPANDED;
 }
 
+static int is_root_path(const char *path) {
+    return strlen(path) <= 3;
+}
+
 static void tree_init_model(void) {
-    state.tree_count = 1;
-    state.selected_tree_index = 0;
-    strcpy(state.tree_items[0].name, "C:/");
-    strcpy(state.tree_items[0].full_path, "C:/");
-    state.tree_items[0].level = 0;
-    state.tree_items[0].flags = TREE_ITEM_FOLDER | TREE_ITEM_HAS_CHILDREN | TREE_ITEM_EXPANDED;
-    tree_load_children(0);
+    int c_root = 0;
+    state.tree_count = 0;
+    for (int letter = 0; letter < 26; letter++) {
+        if (!(state.drive_mask & (1u << letter)))
+            continue;
+        if (letter == 2)
+            c_root = state.tree_count;
+        tree_node_t *root = &state.tree_items[state.tree_count++];
+        root->name[0] = root->full_path[0] = (char)('A' + letter);
+        root->name[1] = root->full_path[1] = ':';
+        root->name[2] = root->full_path[2] = '/';
+        root->name[3] = root->full_path[3] = '\0';
+        root->level = 0;
+        root->flags = TREE_ITEM_FOLDER | TREE_ITEM_HAS_CHILDREN;
+    }
+    if (!state.tree_count) return;
+    state.selected_tree_index = c_root;
+    state.tree_items[c_root].flags |= TREE_ITEM_EXPANDED;
+    tree_load_children(c_root);
 }
 
 static void tree_build_path_fallback(const char *path) {
@@ -475,7 +490,7 @@ static void tree_build_path_fallback(const char *path) {
     strncpy(normalized, path, sizeof(normalized) - 1);
     normalized[sizeof(normalized) - 1] = '\0';
     normalize_path(normalized, sizeof(normalized));
-    if (strcmp(normalized, "C:/") == 0)
+    if (normalized[0] != 'C' || is_root_path(normalized))
         return;
 
     strcpy(current_path, "C:/");
@@ -530,12 +545,15 @@ static int tree_ensure_path(const char *path) {
     normalized[sizeof(normalized) - 1] = '\0';
     normalize_path(normalized, sizeof(normalized));
 
-    int current = 0;
+    char root[4] = { normalized[0], ':', '/', '\0' };
+    int current = tree_find_path(root);
     int found_path = 1;
+    if (current < 0)
+        return 0;
     state.tree_items[current].flags |= TREE_ITEM_EXPANDED;
     tree_load_children(current);
 
-    if (strcmp(normalized, "C:/") != 0) {
+    if (!is_root_path(normalized)) {
         char temp[256];
         strcpy(temp, normalized);
         int len = strlen(temp);
@@ -660,6 +678,8 @@ static int set_current_path(const char *path, int show_error) {
         return 0;
     }
 
+    if (is_root_path(new_path))
+        tree_reload_children_for_path(new_path);
     strcpy(state.current_path, new_path);
     state.file_scroll_offset = 0;
     state.selected_file_index = -1;
@@ -677,7 +697,7 @@ static void scan_directory(void) {
     if (count < 0) return;
     
     /* In subfolders, add ".." as the first file item */
-    if (strcmp(state.current_path, "C:/") != 0) {
+    if (!is_root_path(state.current_path)) {
         file_item_t *back = &state.file_items[state.file_count++];
         strcpy(back->name, "..");
         /* Compute parent path */
@@ -687,7 +707,7 @@ static void scan_directory(void) {
         if (plen > 0 && parent[plen - 1] == '/') parent[--plen] = '\0';
         char *sl = strrchr(parent, '/');
         if (sl && sl > parent + 2) { *sl = '\0'; normalize_path(parent, sizeof(parent)); }
-        else strcpy(parent, "C:/");
+        else { memcpy(parent, state.current_path, 3); parent[3] = '\0'; }
         strcpy(back->full_path, parent);
         back->is_directory = 1;
         back->size = 0;
@@ -1359,7 +1379,7 @@ static int handle_event(const sys_win_event_t *event) {
     if ((event->type == SYS_WIN_EVENT_CONTROL &&
          (id == ID_BACK_BUTTON || id == ID_TB_BACK)) ||
         (event->type == SYS_WIN_EVENT_MENU && id == MENU_GO_BACK)) {
-        if (strcmp(state.current_path, "C:/") != 0) {
+        if (!is_root_path(state.current_path)) {
             char new_path[256];
             strcpy(new_path, state.current_path);
 
@@ -1371,7 +1391,8 @@ static int handle_event(const sys_win_event_t *event) {
                 *p = '\0';
                 normalize_path(new_path, sizeof(new_path));
             } else {
-                strcpy(new_path, "C:/");
+                memcpy(new_path, state.current_path, 3);
+                new_path[3] = '\0';
             }
 
             if (set_current_path(new_path, 0)) {
@@ -1522,6 +1543,7 @@ void _start(void) {
     if (!state.current_path[0])
         strcpy(state.current_path, "C:/");
     normalize_path(state.current_path, sizeof(state.current_path));
+    state.drive_mask = sys_drives();
     
     state.form = sys_win_create_form("File Manager", 80, 60, 458, 325);
     if (!state.form) sys_exit();

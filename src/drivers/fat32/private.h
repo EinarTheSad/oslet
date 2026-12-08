@@ -2,6 +2,7 @@
 
 #include "../fat32.h"
 #include "../ata.h"
+#include "../block.h"
 #include "../../console.h"
 #include "../../mem/heap.h"
 #include "../../rtc.h"
@@ -9,6 +10,7 @@
 
 #define FAT32_EOC 0x0FFFFFF8
 #define FAT32_BAD 0x0FFFFFF7
+#define FAT_ROOT_CLUSTER_BASE 0x0FFF0000
 
 typedef struct {
     uint8_t jump[3];
@@ -104,6 +106,11 @@ int parse_path(const char *path, uint8_t *drive, char *rest, size_t rest_size);
 void parse_filename(const char *name, char *out_name);
 
 uint32_t get_next_cluster(fat32_volume_t *vol, uint32_t cluster);
+uint32_t fat_end_marker(const fat32_volume_t *vol);
+int fat_is_end(const fat32_volume_t *vol, uint32_t cluster);
+int fat_data_cluster_valid(const fat32_volume_t *vol, uint32_t cluster);
+int fat_directory_cluster_valid(const fat32_volume_t *vol, uint32_t cluster);
+uint32_t fat_directory_entry_count(const fat32_volume_t *vol, uint32_t cluster);
 void set_next_cluster(fat32_volume_t *vol, uint32_t cluster, uint32_t value);
 uint32_t alloc_cluster(fat32_volume_t *vol);
 void free_cluster_chain(fat32_volume_t *vol, uint32_t start);
@@ -118,3 +125,12 @@ int navigate_path(fat32_volume_t *vol, const char *path, uint32_t *out_dir_clust
 int add_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name,
                   uint32_t first_cluster, uint32_t size, uint8_t attr);
 int remove_dir_entry(fat32_volume_t *vol, uint32_t dir_cluster, const char *name);
+
+int iso9660_mount(uint8_t drive_letter, block_device_t *device);
+int iso9660_lookup(fat32_volume_t *vol, const char *path,
+                   fat32_dirent_t *entry);
+int iso9660_list_dir(fat32_volume_t *vol, const char *path,
+                     fat32_dirent_t *entries, int max_entries,
+                     uint32_t offset);
+fat32_file_t *iso9660_open(fat32_volume_t *vol, const char *path);
+int iso9660_read(fat32_file_t *file, void *buffer, size_t size);

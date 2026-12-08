@@ -287,6 +287,17 @@ void _start(void) {
 
         char *cmd = argv[0];
 
+        if (((cmd[0] | 32) >= 'a' && (cmd[0] | 32) <= 'z') && cmd[1] == ':' &&
+            (!cmd[2] || (cmd[2] == '/' && !cmd[3]))) {
+            char root[4] = { (char)toupper(cmd[0]), ':', '/', '\0' };
+            if (sys_chdir(root) != 0) {
+                sys_setcolor(COLOR_ERROR_BG, COLOR_ERROR_FG);
+                printf("Error: drive %c: is not ready\n", root[0]);
+                sys_setcolor(COLOR_NORMAL_BG, COLOR_NORMAL_FG);
+            }
+            continue;
+        }
+
         int found = 0;
 
         for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {

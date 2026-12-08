@@ -640,6 +640,9 @@ static uint32_t handle_dir(uint32_t al, uint32_t ebx, uint32_t ecx, uint32_t edx
             kfree(fat_entries);
             return count;
         }
+
+        case 0x06:
+            return fat32_drive_mask();
             
         default:
             return -1;

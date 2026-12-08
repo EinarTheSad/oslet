@@ -1,10 +1,9 @@
 #include "usb.h"
+#include "block.h"
 #include "../console.h"
 #include "../irq/io.h"
 #include "../mem/paging.h"
-
-/* Experimental USB mass-storage path. It is useful when the controller and
-   device match this simple driver, but it is not a general USB stack. */
+#include "../task/task.h"
 
 #define PCI_CONFIG_ADDR 0xCF8
 #define PCI_CONFIG_DATA 0xCFC
@@ -128,6 +127,7 @@
 #define XHCI_TRB_STATUS_STAGE 4
 #define XHCI_TRB_LINK         6
 #define XHCI_TRB_ENABLE_SLOT  9
+#define XHCI_TRB_DISABLE_SLOT 10
 #define XHCI_TRB_ADDRESS_DEV  11
 #define XHCI_TRB_CONFIG_EP    12
 #define XHCI_TRB_TRANSFER     32
@@ -140,6 +140,7 @@
 #define XHCI_EVENT_TRBS 256
 #define XHCI_MAX_SLOTS 32
 #define XHCI_MAX_SCRATCHPADS 32
+#define USB_MAX_DEVICES 32
 
 typedef struct {
     uint32_t link;
@@ -187,6 +188,33 @@ typedef struct {
     uint8_t cycle;
     uint8_t enqueue;
 } __attribute__((aligned(64))) xhci_ring_t;
+
+typedef struct {
+    block_device_t block;
+    uint64_t sector_count;
+    uint32_t sector_size;
+    uint8_t host;
+    uint8_t address;
+    uint8_t ep0_max;
+    uint8_t bulk_in_ep;
+    uint8_t bulk_out_ep;
+    uint16_t bulk_in_max;
+    uint16_t bulk_out_max;
+    uint8_t bulk_in_burst;
+    uint8_t bulk_out_burst;
+    uint8_t bulk_in_toggle;
+    uint8_t bulk_out_toggle;
+    uint8_t device_type;
+    uint8_t xhci_slot_id;
+    uint8_t xhci_root_port;
+    uint8_t xhci_port_speed;
+    uint8_t xhci_bulk_in_dci;
+    uint8_t xhci_bulk_out_dci;
+    xhci_ring_t xhci_ep0_ring;
+    xhci_ring_t xhci_bulk_in_ring;
+    xhci_ring_t xhci_bulk_out_ring;
+    uint8_t xhci_device_ctx[32 * 64] __attribute__((aligned(64)));
+} __attribute__((aligned(64))) usb_device_t;
 
 typedef struct {
     uint32_t base_lo;
@@ -252,9 +280,6 @@ static uint8_t xhci_bulk_in_dci = 0;
 static uint8_t xhci_bulk_out_dci = 0;
 static uint8_t xhci_port_proto[32];
 static xhci_ring_t xhci_cmd_ring __attribute__((aligned(64)));
-static xhci_ring_t xhci_ep0_ring __attribute__((aligned(64)));
-static xhci_ring_t xhci_bulk_in_ring __attribute__((aligned(64)));
-static xhci_ring_t xhci_bulk_out_ring __attribute__((aligned(64)));
 static xhci_trb_t xhci_event_ring[XHCI_EVENT_TRBS] __attribute__((aligned(64)));
 static uint8_t xhci_event_cycle = 1;
 static uint16_t xhci_event_dequeue = 0;
@@ -263,11 +288,107 @@ static uint32_t xhci_scratchpad_ptrs[XHCI_MAX_SCRATCHPADS][2] __attribute__((ali
 static uint8_t xhci_scratchpads[XHCI_MAX_SCRATCHPADS][4096] __attribute__((aligned(4096)));
 static xhci_erst_entry_t xhci_erst[1] __attribute__((aligned(64)));
 static uint8_t xhci_input_ctx[33 * 64] __attribute__((aligned(64)));
-static uint8_t xhci_device_ctx[32 * 64] __attribute__((aligned(64)));
 
 static uint8_t setup_buf[8] __attribute__((aligned(4096)));
 static uint8_t ctrl_buf[512] __attribute__((aligned(4096)));
-static uint8_t sector_buf[512] __attribute__((aligned(4096)));
+static uint8_t sector_buf[4096] __attribute__((aligned(4096)));
+static uint64_t usb_sector_count;
+static uint32_t usb_sector_size = 512;
+static uint8_t usb_device_type;
+static usb_device_t usb_devices[USB_MAX_DEVICES];
+static usb_device_t *usb_registered[USB_MAX_DEVICES];
+static uint8_t usb_state_used[USB_MAX_DEVICES];
+static uint8_t usb_device_count;
+static usb_device_t *usb_active_device;
+static volatile int usb_io_lock;
+
+static void usb_activate_device(usb_device_t *state);
+static int usb_read_sectors_active(uint32_t lba, uint8_t sector_count,
+                                   void *buffer);
+static int usb_write_sectors_active(uint32_t lba, uint8_t sector_count,
+                                    const void *buffer);
+
+static void usb_activate_device(usb_device_t *state) {
+    usb_active_device = state;
+    usb_host = state->host;
+    dev_addr = state->address;
+    ep0_max = state->ep0_max;
+    bulk_in_ep = state->bulk_in_ep;
+    bulk_out_ep = state->bulk_out_ep;
+    bulk_in_max = state->bulk_in_max;
+    bulk_out_max = state->bulk_out_max;
+    bulk_in_burst = state->bulk_in_burst;
+    bulk_out_burst = state->bulk_out_burst;
+    bulk_in_toggle = state->bulk_in_toggle;
+    bulk_out_toggle = state->bulk_out_toggle;
+    usb_device_type = state->device_type;
+    usb_sector_count = state->sector_count;
+    usb_sector_size = state->sector_size;
+    xhci_slot_id = state->xhci_slot_id;
+    xhci_root_port = state->xhci_root_port;
+    xhci_port_speed = state->xhci_port_speed;
+    xhci_bulk_in_dci = state->xhci_bulk_in_dci;
+    xhci_bulk_out_dci = state->xhci_bulk_out_dci;
+    usb_available = 1;
+}
+
+static void usb_save_active_device(usb_device_t *state) {
+    state->host = usb_host;
+    state->address = dev_addr;
+    state->ep0_max = ep0_max;
+    state->bulk_in_ep = bulk_in_ep;
+    state->bulk_out_ep = bulk_out_ep;
+    state->bulk_in_max = bulk_in_max;
+    state->bulk_out_max = bulk_out_max;
+    state->bulk_in_burst = bulk_in_burst;
+    state->bulk_out_burst = bulk_out_burst;
+    state->bulk_in_toggle = bulk_in_toggle;
+    state->bulk_out_toggle = bulk_out_toggle;
+    state->device_type = usb_device_type;
+    state->sector_count = usb_sector_count;
+    state->sector_size = usb_sector_size;
+    state->xhci_slot_id = xhci_slot_id;
+    state->xhci_root_port = xhci_root_port;
+    state->xhci_port_speed = xhci_port_speed;
+    state->xhci_bulk_in_dci = xhci_bulk_in_dci;
+    state->xhci_bulk_out_dci = xhci_bulk_out_dci;
+}
+
+static int usb_block_read(block_device_t *device, uint64_t lba,
+                          uint32_t count, void *buffer) {
+    usb_device_t *state = device->context;
+    if (lba > UINT32_MAX || count > UINT8_MAX ||
+        lba + count > 0x100000000ull || !state)
+        return -1;
+    while (__sync_lock_test_and_set(&usb_io_lock, 1))
+        task_yield();
+    usb_activate_device(state);
+    int result = usb_read_sectors_active((uint32_t)lba, (uint8_t)count,
+                                         buffer);
+    usb_save_active_device(state);
+    __sync_lock_release(&usb_io_lock);
+    return result;
+}
+
+static int usb_block_write(block_device_t *device, uint64_t lba,
+                           uint32_t count, const void *buffer) {
+    usb_device_t *state = device->context;
+    if (lba > UINT32_MAX || count > UINT8_MAX ||
+        lba + count > 0x100000000ull || !state)
+        return -1;
+    while (__sync_lock_test_and_set(&usb_io_lock, 1))
+        task_yield();
+    usb_activate_device(state);
+    int result = usb_write_sectors_active((uint32_t)lba, (uint8_t)count,
+                                          buffer);
+    usb_save_active_device(state);
+    __sync_lock_release(&usb_io_lock);
+    return result;
+}
+
+block_device_t *usb_block_device(void) {
+    return usb_device_count ? &usb_registered[0]->block : 0;
+}
 static msd_cbw_t cbw __attribute__((aligned(4096)));
 static msd_csw_t csw __attribute__((aligned(4096)));
 
@@ -593,6 +714,19 @@ static xhci_trb_t *xhci_command(uint32_t param_lo, uint32_t param_hi,
     xhci_trb_t *trb = xhci_ring_push(&xhci_cmd_ring, param_lo, param_hi, status, control);
     xhci_doorbells[0] = 0;
     return trb;
+}
+
+static int xhci_disable_slot(uint8_t slot) {
+    if (!slot || slot > XHCI_MAX_SLOTS)
+        return -1;
+    xhci_trb_t *cmd = xhci_command(0, 0, 0,
+                                   (XHCI_TRB_DISABLE_SLOT << 10) |
+                                   ((uint32_t)slot << 24));
+    if (xhci_wait_command(cmd, 0) != 0)
+        return -1;
+    xhci_dcbaa[slot][0] = 0;
+    xhci_dcbaa[slot][1] = 0;
+    return 0;
 }
 
 static uint32_t uhci_td_token(uint8_t pid, uint8_t addr, uint8_t ep,
@@ -944,6 +1078,8 @@ static void xhci_setup_ep_context(uint32_t *ep, uint8_t ep_type,
 }
 
 static int xhci_address_device(uint8_t root_port, uint8_t speed) {
+    if (!usb_active_device)
+        return -1;
     xhci_trb_t *cmd = xhci_command(0, 0, 0, XHCI_TRB_ENABLE_SLOT << 10);
     if (xhci_wait_command(cmd, &xhci_slot_id) != 0)
         return -1;
@@ -951,10 +1087,12 @@ static int xhci_address_device(uint8_t root_port, uint8_t speed) {
         return -1;
 
     memset_s(xhci_input_ctx, 0, sizeof(xhci_input_ctx));
-    memset_s(xhci_device_ctx, 0, sizeof(xhci_device_ctx));
-    xhci_ring_init(&xhci_ep0_ring);
+    memset_s(usb_active_device->xhci_device_ctx, 0,
+             sizeof(usb_active_device->xhci_device_ctx));
+    xhci_ring_init(&usb_active_device->xhci_ep0_ring);
 
-    xhci_dcbaa[xhci_slot_id][0] = (uint32_t)xhci_device_ctx;
+    xhci_dcbaa[xhci_slot_id][0] =
+        (uint32_t)usb_active_device->xhci_device_ctx;
     xhci_dcbaa[xhci_slot_id][1] = 0;
 
     uint32_t *ctrl = xhci_input_ctrl();
@@ -965,7 +1103,8 @@ static int xhci_address_device(uint8_t root_port, uint8_t speed) {
     ctrl[1] = (1u << 0) | (1u << 1);
     slot[0] = ((uint32_t)speed << 20) | (1u << 27);
     slot[1] = ((uint32_t)root_port << 16);
-    xhci_setup_ep_context(ep0, 4, maxp, 0, &xhci_ep0_ring);
+    xhci_setup_ep_context(ep0, 4, maxp, 0,
+                          &usb_active_device->xhci_ep0_ring);
 
     cmd = xhci_command((uint32_t)xhci_input_ctx, 0, 0,
                        (XHCI_TRB_ADDRESS_DEV << 10) |
@@ -1044,6 +1183,8 @@ static int xhci_control_msg(uint8_t addr, uint8_t request_type, uint8_t request,
                             uint16_t len, uint8_t max_packet) {
     (void)addr;
     (void)max_packet;
+    if (!usb_active_device)
+        return -1;
 
     setup_buf[0] = request_type;
     setup_buf[1] = request;
@@ -1065,17 +1206,19 @@ static int xhci_control_msg(uint8_t addr, uint8_t request_type, uint8_t request,
     if (len)
         trt = (request_type & 0x80) ? 3 : 2;
 
-    xhci_ring_push(&xhci_ep0_ring, setup_lo, setup_hi, 8,
+    xhci_ring_push(&usb_active_device->xhci_ep0_ring, setup_lo, setup_hi, 8,
                    (XHCI_TRB_SETUP_STAGE << 10) | (1 << 6) | (trt << 16));
 
     if (len) {
-        xhci_ring_push(&xhci_ep0_ring, (uint32_t)ctrl_buf, 0, len,
+        xhci_ring_push(&usb_active_device->xhci_ep0_ring,
+                       (uint32_t)ctrl_buf, 0, len,
                        (XHCI_TRB_DATA_STAGE << 10) |
                        ((request_type & 0x80) ? (1 << 16) : 0));
     }
 
     uint32_t status_in = (request_type & 0x80) ? 0 : (1 << 16);
-    xhci_trb_t *status = xhci_ring_push(&xhci_ep0_ring, 0, 0, 0,
+    xhci_trb_t *status = xhci_ring_push(&usb_active_device->xhci_ep0_ring,
+                                        0, 0, 0,
                                         (XHCI_TRB_STATUS_STAGE << 10) |
                                         status_in | (1 << 5));
 
@@ -1089,6 +1232,8 @@ static int xhci_control_msg(uint8_t addr, uint8_t request_type, uint8_t request,
 }
 
 static int xhci_configure_bulk_endpoints(void) {
+    if (!usb_active_device)
+        return -1;
     xhci_bulk_in_dci = (uint8_t)(bulk_in_ep * 2 + 1);
     xhci_bulk_out_dci = (uint8_t)(bulk_out_ep * 2);
     uint8_t last_dci = xhci_bulk_in_dci > xhci_bulk_out_dci ? xhci_bulk_in_dci : xhci_bulk_out_dci;
@@ -1097,8 +1242,8 @@ static int xhci_configure_bulk_endpoints(void) {
         return -1;
 
     memset_s(xhci_input_ctx, 0, sizeof(xhci_input_ctx));
-    xhci_ring_init(&xhci_bulk_in_ring);
-    xhci_ring_init(&xhci_bulk_out_ring);
+    xhci_ring_init(&usb_active_device->xhci_bulk_in_ring);
+    xhci_ring_init(&usb_active_device->xhci_bulk_out_ring);
 
     uint32_t *ctrl = xhci_input_ctrl();
     uint32_t *slot = xhci_input_slot();
@@ -1108,8 +1253,10 @@ static int xhci_configure_bulk_endpoints(void) {
     ctrl[1] = (1u << 0) | (1u << xhci_bulk_in_dci) | (1u << xhci_bulk_out_dci);
     slot[0] = ((uint32_t)xhci_port_speed << 20) | ((uint32_t)last_dci << 27);
     slot[1] = ((uint32_t)xhci_root_port << 16);
-    xhci_setup_ep_context(ep_in, 6, bulk_in_max, bulk_in_burst, &xhci_bulk_in_ring);
-    xhci_setup_ep_context(ep_out, 2, bulk_out_max, bulk_out_burst, &xhci_bulk_out_ring);
+    xhci_setup_ep_context(ep_in, 6, bulk_in_max, bulk_in_burst,
+                          &usb_active_device->xhci_bulk_in_ring);
+    xhci_setup_ep_context(ep_out, 2, bulk_out_max, bulk_out_burst,
+                          &usb_active_device->xhci_bulk_out_ring);
 
     xhci_trb_t *cmd = xhci_command((uint32_t)xhci_input_ctx, 0, 0,
                                    (XHCI_TRB_CONFIG_EP << 10) |
@@ -1118,7 +1265,10 @@ static int xhci_configure_bulk_endpoints(void) {
 }
 
 static int xhci_bulk_transfer(uint8_t in, void *data, uint32_t len) {
-    xhci_ring_t *ring = in ? &xhci_bulk_in_ring : &xhci_bulk_out_ring;
+    if (!usb_active_device)
+        return -1;
+    xhci_ring_t *ring = in ? &usb_active_device->xhci_bulk_in_ring :
+                             &usb_active_device->xhci_bulk_out_ring;
     uint8_t dci = in ? xhci_bulk_in_dci : xhci_bulk_out_dci;
     uint8_t *buf = (uint8_t*)data;
     uint32_t done = 0;
@@ -1262,6 +1412,16 @@ static int msd_read_capacity(void) {
     uint8_t cap[8];
     if (msd_command(cdb, 10, cap, sizeof(cap), 1) != 0)
         return -1;
+    uint32_t last_lba = ((uint32_t)cap[0] << 24) |
+                        ((uint32_t)cap[1] << 16) |
+                        ((uint32_t)cap[2] << 8) | cap[3];
+    uint32_t sector_size = ((uint32_t)cap[4] << 24) |
+                           ((uint32_t)cap[5] << 16) |
+                           ((uint32_t)cap[6] << 8) | cap[7];
+    if (!sector_size || sector_size > sizeof(sector_buf))
+        return -1;
+    usb_sector_count = (uint64_t)last_lba + 1;
+    usb_sector_size = sector_size;
     return 0;
 }
 
@@ -1270,12 +1430,26 @@ static int enumerate_device(int port_index) {
     uint8_t cfg9[9];
     uint8_t config_value = 0;
 
+    usb_sector_count = 0;
+    usb_sector_size = 512;
+    usb_device_type = 0;
     dev_addr = (uint8_t)(port_index + 1);
     if (dev_addr == 0)
         dev_addr = 1;
     ep0_max = 8;
     bulk_in_toggle = 0;
     bulk_out_toggle = 0;
+    bulk_in_ep = 0;
+    bulk_out_ep = 0;
+    bulk_in_max = 64;
+    bulk_out_max = 64;
+    bulk_in_burst = 0;
+    bulk_out_burst = 0;
+    xhci_slot_id = 0;
+    xhci_root_port = 0;
+    xhci_port_speed = 0;
+    xhci_bulk_in_dci = 0;
+    xhci_bulk_out_dci = 0;
 
     if (host_port_reset(port_index) != 0) {
         if (usb_host != USB_HOST_XHCI)
@@ -1334,9 +1508,10 @@ static int enumerate_device(int port_index) {
     bulk_in_toggle = 0;
     bulk_out_toggle = 0;
 
-    uint8_t inquiry[36];
+    uint8_t inquiry[36] = {0};
     uint8_t inq_cdb[6] = {0x12, 0, 0, 0, sizeof(inquiry), 0};
-    (void)msd_command(inq_cdb, 6, inquiry, sizeof(inquiry), 1);
+    if (msd_command(inq_cdb, 6, inquiry, sizeof(inquiry), 1) == 0)
+        usb_device_type = inquiry[0] & 0x1F;
 
     usb_set_status("storage not ready");
     if (msd_test_ready() != 0)
@@ -1346,6 +1521,56 @@ static int enumerate_device(int port_index) {
         return -1;
 
     usb_set_status("experimental USB storage ready");
+    return 0;
+}
+
+static int enumerate_and_register(int port_index) {
+    uint8_t state_index = 0;
+    while (state_index < USB_MAX_DEVICES && usb_state_used[state_index])
+        state_index++;
+    if (state_index >= USB_MAX_DEVICES)
+        return -1;
+    usb_state_used[state_index] = 1;
+    usb_device_t *state = &usb_devices[state_index];
+    memset_s(state, 0, sizeof(*state));
+    usb_active_device = state;
+    if (enumerate_device(port_index) != 0) {
+        int slot_released = usb_host != USB_HOST_XHCI || !xhci_slot_id ||
+                            xhci_disable_slot(xhci_slot_id) == 0;
+        if (slot_released)
+            usb_state_used[state_index] = 0;
+        usb_active_device = 0;
+        return -1;
+    }
+
+    usb_save_active_device(state);
+    state->block.name[0] = 'U';
+    state->block.name[1] = 'S';
+    state->block.name[2] = 'B';
+    state->block.name[3] = (char)('0' + usb_device_count / 10);
+    state->block.name[4] = (char)('0' + usb_device_count % 10);
+    state->block.name[5] = '\0';
+    state->block.sector_count = state->sector_count;
+    state->block.sector_size = state->sector_size;
+    state->block.flags = state->device_type == 5 ?
+                         BLOCK_FLAG_REMOVABLE | BLOCK_FLAG_READ_ONLY |
+                         BLOCK_FLAG_OPTICAL : BLOCK_FLAG_REMOVABLE;
+    state->block.context = state;
+    state->block.read = usb_block_read;
+    state->block.write = state->device_type == 5 ? 0 : usb_block_write;
+    if (block_register(&state->block) < 0) {
+        usb_set_status("block registry full");
+        int slot_released = usb_host != USB_HOST_XHCI || !xhci_slot_id ||
+                            xhci_disable_slot(xhci_slot_id) == 0;
+        if (slot_released)
+            usb_state_used[state_index] = 0;
+        usb_active_device = 0;
+        return -1;
+    }
+
+    usb_registered[usb_device_count++] = state;
+    usb_available = 1;
+    usb_set_status("USB mass storage ready");
     return 0;
 }
 
@@ -1406,6 +1631,7 @@ static int xhci_wait_for_connected_port(uint32_t pci_id,
 
 static int xhci_enumerate_connected_ports(uint32_t pci_id,
                                           uint8_t bus, uint8_t dev, uint8_t fn) {
+    int found = 0;
     usb_set_status_pci("no xHCI storage device", pci_id, bus, dev, fn);
 
     for (uint8_t pass = 0; pass < 3; pass++) {
@@ -1421,12 +1647,12 @@ static int xhci_enumerate_connected_ports(uint32_t pci_id,
                 continue;
             if (!(xhci_read32(reg) & XHCI_PORT_CCS))
                 continue;
-            if (enumerate_device(i) == 0)
-                return 0;
+            if (enumerate_and_register(i) == 0)
+                found = 1;
         }
     }
 
-    return -1;
+    return found ? 0 : -1;
 }
 
 static int init_xhci_controller(uint8_t bus, uint8_t dev, uint8_t fn, uint32_t mmio_base) {
@@ -1679,10 +1905,12 @@ static int init_ehci(void) {
 
         usb_host = USB_HOST_EHCI;
         usb_set_status("no EHCI storage device");
+        uint8_t devices_before = usb_device_count;
         for (uint8_t i = 0; i < ehci_port_count; i++) {
-            if (enumerate_device(i) == 0)
-                return 0;
+            (void)enumerate_and_register(i);
         }
+        if (usb_device_count > devices_before)
+            return 0;
     }
 
     return -1;
@@ -1722,10 +1950,12 @@ static int init_uhci(void) {
 
         usb_host = USB_HOST_UHCI;
         usb_set_status("no UHCI storage device");
+        uint8_t devices_before = usb_device_count;
         for (int i = 0; i < 2; i++) {
-            if (enumerate_device(i) == 0)
-                return 0;
+            (void)enumerate_and_register(i);
         }
+        if (usb_device_count > devices_before)
+            return 0;
     }
 
     return -1;
@@ -1733,14 +1963,22 @@ static int init_uhci(void) {
 
 void usb_init(void) {
     usb_available = 0;
+    usb_device_count = 0;
+    usb_active_device = 0;
+    usb_io_lock = 0;
+    memset_s(usb_devices, 0, sizeof(usb_devices));
+    memset_s(usb_registered, 0, sizeof(usb_registered));
+    memset_s(usb_state_used, 0, sizeof(usb_state_used));
+    usb_sector_count = 0;
+    usb_sector_size = 512;
+    usb_device_type = 0;
     usb_host = USB_HOST_NONE;
     usb_set_status("experimental probe");
     cbw_tag = 1;
 
-    if (init_xhci() == 0 || init_ehci() == 0 || init_uhci() == 0) {
-        usb_available = 1;
-        usb_set_status("experimental USB storage ready");
-    }
+    if (init_xhci() != 0 && init_ehci() != 0 && init_uhci() != 0 &&
+        usb_device_count == 0)
+        usb_set_status("no USB mass storage device");
 }
 
 int usb_ready(void) {
@@ -1751,12 +1989,15 @@ const char *usb_status(void) {
     return usb_status_msg;
 }
 
-int usb_read_sectors(uint32_t lba, uint8_t sector_count, void *buffer) {
+static int usb_read_sectors_active(uint32_t lba, uint8_t sector_count,
+                                   void *buffer) {
     if (!usb_available || !buffer || sector_count == 0)
         return -1;
 
     uint8_t *dst = (uint8_t*)buffer;
     for (uint8_t i = 0; i < sector_count; i++) {
+        if (usb_sector_count && (uint64_t)lba + i >= usb_sector_count)
+            return -1;
         uint32_t cur = lba + i;
         uint8_t cdb[10] = {
             0x28, 0,
@@ -1764,19 +2005,23 @@ int usb_read_sectors(uint32_t lba, uint8_t sector_count, void *buffer) {
             (uint8_t)(cur >> 8), (uint8_t)cur,
             0, 0, 1, 0
         };
-        if (msd_command(cdb, 10, sector_buf, 512, 1) != 0)
+        if (msd_command(cdb, 10, sector_buf, usb_sector_size, 1) != 0)
             return -1;
-        memcpy_s(dst + (uint32_t)i * 512, sector_buf, 512);
+        memcpy_s(dst + (uint32_t)i * usb_sector_size, sector_buf,
+                 usb_sector_size);
     }
     return 0;
 }
 
-int usb_write_sectors(uint32_t lba, uint8_t sector_count, const void *buffer) {
+static int usb_write_sectors_active(uint32_t lba, uint8_t sector_count,
+                                    const void *buffer) {
     if (!usb_available || !buffer || sector_count == 0)
         return -1;
 
     const uint8_t *src = (const uint8_t*)buffer;
     for (uint8_t i = 0; i < sector_count; i++) {
+        if ((uint64_t)lba + i >= usb_sector_count)
+            return -1;
         uint32_t cur = lba + i;
         uint8_t cdb[10] = {
             0x2A, 0,
@@ -1784,9 +2029,41 @@ int usb_write_sectors(uint32_t lba, uint8_t sector_count, const void *buffer) {
             (uint8_t)(cur >> 8), (uint8_t)cur,
             0, 0, 1, 0
         };
-        memcpy_s(sector_buf, src + (uint32_t)i * 512, 512);
-        if (msd_command(cdb, 10, sector_buf, 512, 0) != 0)
+        memcpy_s(sector_buf, src + (uint32_t)i * usb_sector_size,
+                 usb_sector_size);
+        if (msd_command(cdb, 10, sector_buf, usb_sector_size, 0) != 0)
             return -1;
     }
     return 0;
+}
+
+static usb_device_t *usb_first_registered(void) {
+    return usb_device_count ? usb_registered[0] : 0;
+}
+
+int usb_read_sectors(uint32_t lba, uint8_t sector_count, void *buffer) {
+    usb_device_t *state = usb_first_registered();
+    if (!state)
+        return -1;
+    while (__sync_lock_test_and_set(&usb_io_lock, 1))
+        task_yield();
+    usb_activate_device(state);
+    int result = usb_read_sectors_active(lba, sector_count, buffer);
+    usb_save_active_device(state);
+    __sync_lock_release(&usb_io_lock);
+    return result;
+}
+
+int usb_write_sectors(uint32_t lba, uint8_t sector_count,
+                      const void *buffer) {
+    usb_device_t *state = usb_first_registered();
+    if (!state)
+        return -1;
+    while (__sync_lock_test_and_set(&usb_io_lock, 1))
+        task_yield();
+    usb_activate_device(state);
+    int result = usb_write_sectors_active(lba, sector_count, buffer);
+    usb_save_active_device(state);
+    __sync_lock_release(&usb_io_lock);
+    return result;
 }

@@ -2,6 +2,7 @@
 #include "../irq/io.h"
 #include "../irq/irq.h"
 #include "task.h"
+#include "../drivers/fdc.h"
 
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43
@@ -13,6 +14,7 @@ static uint32_t timer_frequency_hz = 0;
 
 static void timer_handler(void) {
     timer_ticks++;
+    fdc_motor_tick();
     
     if (scheduling_enabled) {
         wakeup_sleeping_tasks();

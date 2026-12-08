@@ -9,9 +9,7 @@ static int file_cluster_size(const fat32_volume_t *vol, uint32_t *size) {
 }
 
 static int file_cluster_valid(const fat32_volume_t *vol, uint32_t cluster) {
-    return (cluster >= FAT32_EOC && cluster <= 0x0FFFFFFF) ||
-           (cluster >= 2 && cluster < FAT32_EOC &&
-            cluster - 2 < vol->data_clusters);
+    return fat_is_end(vol, cluster) || fat_data_cluster_valid(vol, cluster);
 }
 
 fat32_file_t* fat32_open(const char *path, const char *mode) {
@@ -33,6 +31,22 @@ fat32_file_t* fat32_open(const char *path, const char *mode) {
         /* volume not found */
         fat32_release();
         return NULL;
+    }
+    if (mode[0] != 'r' && vol->device &&
+        (vol->device->flags & BLOCK_FLAG_READ_ONLY)) {
+        fat32_release();
+        return NULL;
+    }
+    if (vol->filesystem_type == FAT32_FORMAT_ISO9660) {
+        fat32_file_t *file = mode[0] == 'r' ? iso9660_open(vol, rest) : NULL;
+        if (file) {
+            file->path[0] = (char)drive;
+            file->path[1] = ':';
+            file->path[2] = '/';
+            strcpy_s(file->path + 3, rest, sizeof(file->path) - 3);
+        }
+        fat32_release();
+        return file;
     }
 
     fat32_file_t *file = NULL;
@@ -106,9 +120,9 @@ fat32_file_t* fat32_open(const char *path, const char *mode) {
         } else {
             uint32_t first = ((uint32_t)entry.first_cluster_high << 16) | entry.first_cluster_low;
             uint32_t next = get_next_cluster(vol, first);
-            if (next < FAT32_EOC) {
+            if (!fat_is_end(vol, next)) {
                 free_cluster_chain(vol, next);
-                set_next_cluster(vol, first, FAT32_EOC);
+                set_next_cluster(vol, first, fat_end_marker(vol));
             }
             if (sync_fat(vol) != 0) {
                 fat32_release();
@@ -146,7 +160,7 @@ fat32_file_t* fat32_open(const char *path, const char *mode) {
         }
         uint32_t skip = file->size;
         while (skip >= cluster_size &&
-               file->current_cluster >= 2 && file->current_cluster < FAT32_EOC) {
+               fat_data_cluster_valid(vol, file->current_cluster)) {
             file->current_cluster = get_next_cluster(vol, file->current_cluster);
             if (!file_cluster_valid(vol, file->current_cluster) && skip > cluster_size) {
                 fat32_release();
@@ -187,6 +201,11 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size) {
         fat32_release();
         return -1;
     }
+    if (file->is_iso9660) {
+        int result = iso9660_read(file, buffer, size);
+        fat32_release();
+        return result;
+    }
     
     size_t bytes_read = 0;
     size_t to_read = size;
@@ -209,7 +228,8 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size) {
         return -1;
     }
     
-    while (to_read > 0 && file->current_cluster >= 2 && file->current_cluster < FAT32_EOC) {
+    while (to_read > 0 &&
+           fat_data_cluster_valid(vol, file->current_cluster)) {
         if (file->cluster_offset == 0 && vol->bytes_per_sector == ATA_SECTOR_SIZE &&
             vol->sectors_per_cluster <= 128 && to_read >= cluster_size &&
             file_cluster_valid(vol, file->current_cluster)) {
@@ -227,9 +247,9 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size) {
             uint32_t sectors = count * vol->sectors_per_cluster;
             uint64_t lba = (uint64_t)vol->first_data_sector +
                            (uint64_t)(file->current_cluster - 2) * vol->sectors_per_cluster;
-            if (lba + sectors <= 0x10000000ull) {
-                if (ata_read_sectors((uint32_t)lba, (uint8_t)sectors,
-                                     (uint8_t*)buffer + bytes_read) != 0) {
+            if (sectors <= UINT8_MAX) {
+                if (block_read(vol->device, lba, sectors,
+                               (uint8_t*)buffer + bytes_read) != 0) {
                     kfree(cluster_buf);
                     fat32_release();
                     return -1;
@@ -239,7 +259,8 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size) {
                 to_read -= chunk;
                 file->position += chunk;
                 file->current_cluster = get_next_cluster(vol, last);
-                if (!file_cluster_valid(vol, file->current_cluster)) {
+                if (!fat_is_end(vol, file->current_cluster) &&
+                    !fat_data_cluster_valid(vol, file->current_cluster)) {
                     kfree(cluster_buf);
                     fat32_release();
                     return -1;
@@ -279,6 +300,10 @@ int fat32_read(fat32_file_t *file, void *buffer, size_t size) {
     }
     
     kfree(cluster_buf);
+    if (to_read != 0 && bytes_read == 0) {
+        fat32_release();
+        return -1;
+    }
     fat32_release();
     return (int)bytes_read;
 }
@@ -293,6 +318,11 @@ int fat32_write(fat32_file_t *file, const void *buffer, size_t size) {
     
     fat32_volume_t *vol = get_volume(file->drive);
     if (!vol) {
+        fat32_release();
+        return -1;
+    }
+    if (vol->filesystem_type == FAT32_FORMAT_ISO9660 ||
+        (vol->device && (vol->device->flags & BLOCK_FLAG_READ_ONLY))) {
         fat32_release();
         return -1;
     }
@@ -311,7 +341,7 @@ int fat32_write(fat32_file_t *file, const void *buffer, size_t size) {
     }
     
     while (size > 0) {
-        if (file->current_cluster >= FAT32_EOC || file->current_cluster < 2) {
+        if (!fat_data_cluster_valid(vol, file->current_cluster)) {
             uint32_t new_cluster = alloc_cluster(vol);
             if (new_cluster == 0) break;
             
@@ -321,7 +351,7 @@ int fat32_write(fat32_file_t *file, const void *buffer, size_t size) {
             } else {
                 uint32_t last = file->first_cluster;
                 uint32_t next;
-                while ((next = get_next_cluster(vol, last)) < FAT32_EOC) {
+                while (!fat_is_end(vol, next = get_next_cluster(vol, last))) {
                     if (!file_cluster_valid(vol, next)) {
                         free_cluster_chain(vol, new_cluster);
                         kfree(cluster_buf);
@@ -404,6 +434,11 @@ int fat32_seek(fat32_file_t *file, uint32_t offset) {
         fat32_release();
         return -1;
     }
+    if (file->is_iso9660) {
+        file->position = offset;
+        fat32_release();
+        return 0;
+    }
     
     file->position = offset;
     file->current_cluster = file->first_cluster;
@@ -414,7 +449,7 @@ int fat32_seek(fat32_file_t *file, uint32_t offset) {
         fat32_release();
         return -1;
     }
-    while (offset >= cluster_size && file->current_cluster < FAT32_EOC) {
+    while (offset >= cluster_size && !fat_is_end(vol, file->current_cluster)) {
         file->current_cluster = get_next_cluster(vol, file->current_cluster);
         if (!file_cluster_valid(vol, file->current_cluster)) {
             fat32_release();

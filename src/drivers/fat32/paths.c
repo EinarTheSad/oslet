@@ -1,8 +1,7 @@
 #include "private.h"
 
 static int path_cluster_valid(fat32_volume_t *vol, uint32_t cluster) {
-    return vol && cluster >= 2 && cluster < FAT32_EOC &&
-           cluster - 2 < vol->data_clusters;
+    return fat_directory_cluster_valid(vol, cluster);
 }
 
 static int is_dot_entry(const fat32_direntry_t *entry, int parent) {

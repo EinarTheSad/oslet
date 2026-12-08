@@ -64,6 +64,7 @@ static inline int sys_proc_set_icon(int tid, const char *icon_path) {
 #define SYS_DIR_RMDIR       0x0403
 #define SYS_DIR_LIST        0x0404
 #define SYS_DIR_LIST_AT     0x0405
+#define SYS_DIR_DRIVES      0x0406
 
 /* AH = 05h - IPC */
 #define SYS_IPC_SEND        0x0500
@@ -938,6 +939,13 @@ static inline int sys_readdir_at(const char *path, sys_dirent_t *entries, int ma
     sys_readdir_request_t request = { entries, (uint32_t)max, offset };
     int ret;
     __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_LIST_AT), "b"(path), "c"(&request) : "memory");
+    return ret;
+}
+
+/* Bit 0-25: drives A-Z that exist (removable drives even when empty) */
+static inline uint32_t sys_drives(void) {
+    uint32_t ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(SYS_DIR_DRIVES));
     return ret;
 }
 
